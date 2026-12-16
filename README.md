@@ -1,63 +1,78 @@
 # Minimap GPS Hide
 
-Client-side [Pulsar](https://github.com/SpaceGT/Pulsar) plugin for Space Engineers 1 that keeps the HUD
-clean and remembers how you like your vanilla signals.
+**Minimap GPS Hide** is a small client-side [Pulsar](https://github.com/SpaceGT/Pulsar) plugin for
+Space Engineers 1. It keeps your HUD clean, remembers how you like your vanilla signals, and stops
+the first `Escape` press over mod HUD windows from also opening the vanilla pause menu.
 
-**Primary target:** our **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop item
-[`3857123420`](https://steamcommunity.com/sharedfiles/filedetails/?id=3857123420)). The plugin is
-designed primarily for that fork: it hides ordinary vanilla HUD GPS markers so they do not duplicate
-the GPS markers drawn by the fork's HUD minimap, remembers the vanilla `H` signal mode, and makes the
-first `Escape` close the fork's global map (as well as Rich HUD Master / Text HUD API windows) without
-opening the vanilla pause menu. It is compatible with the fork and works alongside it out of the box.
+## What is it for?
+
+The plugin is designed primarily for our
+**SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop item
+[`3857123420`](https://steamcommunity.com/sharedfiles/filedetails/?id=3857123420)).
+
+That fork already draws GPS markers on its HUD radar and handles its own full-screen map. Space
+Engineers still draws its own ordinary GPS markers on the HUD at the same time, so things get
+duplicated. Minimap GPS Hide hides only those ordinary vanilla HUD markers (so they do not duplicate
+the fork's HUD minimap), while leaving objectives and contract GPS vanilla and keeping GPS available
+on full-screen maps.
+
+At the same time it solves two other annoyances:
+
+- the game does not save the vanilla `H` signal display mode between launches — the plugin saves it
+  and restores it when a world/session loads;
+- while a mod HUD window that closes itself on `Escape` is open (MiniMap global map, Rich HUD Master
+  terminal, Text HUD API menus/dialogs), the vanilla pause menu also opens — the plugin suppresses
+  the vanilla menu for that first `Escape`, so the window closes cleanly. The second `Escape` opens
+  the vanilla menu as usual.
+
+The plugin is compatible with the SE MiniMap fork and works alongside it out of the box. It also
+works standalone or with the original, un-forked SE MiniMap (Workshop `1939217705`).
+
+## Features
 
 - **Hides ordinary vanilla HUD GPS markers** (`ContractId == 0` and not an objective) so they do not
-  clutter the normal game HUD or duplicate the fork's HUD minimap. Objectives and contract/scenario
-  GPS stay completely vanilla.
-- **Keeps the 4-state vanilla H signal mode** (`DefaultMode`, `FullDisplay`, `NoNames`, `Off`). The game
-  itself resets this on every launch; the plugin saves the mode you cycle to with `H` in
+  clutter the HUD or duplicate the MiniMap fork's HUD minimap. Objectives and contract/scenario GPS
+  stay completely vanilla.
+- **Keeps the 4-state vanilla H signal mode** (`DefaultMode`, `FullDisplay`, `NoNames`, `Off`). The
+  game resets it on every launch; the plugin saves the mode you cycle to with `H` in
   `MinimapGpsHide.cfg` and restores exactly that mode when a world/session loads.
-- **Escape over mod HUD windows**: intercepts the first `Escape` press while a mod HUD window that
-  handles Escape itself is open, so that window closes without also opening the vanilla pause/main
-  menu. The second `Escape` (with no such window open) opens the vanilla menu as usual. Covered
-  windows/mods:
-  - **MiniMap global map** — our **SE MiniMap RADAR** fork's full-screen global map (`UniverseMap`);
-  - **Rich HUD Master / RichHudFramework** — the terminal opened with `F2`
-    (`RichHudTerminal`) and its `RebindDialog` popup;
+- **Escape over mod HUD windows**: the first `Escape` closes the window without also opening the
+  vanilla pause/main menu; the second `Escape` (with no such window open) opens the vanilla menu as
+  usual. Covered windows:
+  - **MiniMap global map** — the SE MiniMap RADAR fork's full-screen global map (`UniverseMap`);
+  - **Rich HUD Master / RichHudFramework** — the terminal opened with `F2` (`RichHudTerminal`) and
+    its `RebindDialog` popup;
   - **Text HUD API (UIFun)** — `PlayerMenu` (`F2` while the chat entry is open), `AdminMenu`
     (`Alt+F10`), and any active `FontUI` dialog (`ActiveDialog`).
 - **Clean HUD with maps**: ordinary GPS remain available on full-screen maps — TacMap's waypoint list
-  and 3D map, the MiniMap fork's global map — and TacMap's own active destination marker (double-click
-  in TacMap) still renders independently.
-- Optional `OnlyWhenMapsVisible` mode restores the older behaviour: hide ordinary GPS only while the
-  HUD minimap is visible or the TacMap full-screen map is open.
+  and 3D map, the MiniMap fork's global map — and TacMap's own active destination marker
+  (double-click in TacMap) still renders independently.
+- **Optional `OnlyWhenMapsVisible` mode** restores the older behaviour: hide ordinary GPS only while
+  the HUD minimap is visible or the TacMap full-screen map is open (default is `Always`).
 
-Client-side only: the plugin does not write to the game world, does not touch save files and is
+The plugin is client-side only: it does not write to the game world, does not touch save files and is
 invisible to servers and other players. All patches are fail-open — if a game or mod update renames a
 method or field, the plugin logs a warning and leaves vanilla behaviour intact.
 
 ## Requirements
 
 - Space Engineers 1 client (tested with 1.211.19).
-- [Pulsar](https://github.com/SpaceGT/Pulsar) 2.4.x for Space Engineers 1 (Legacy runtimes: CLR on
-  Windows, Mono on Linux/Proton, CoreCLR on native Linux Pulsar Interim).
+- [Pulsar](https://github.com/SpaceGT/Pulsar) 2.4.x for Space Engineers 1 (Legacy runtimes: `CLR` on
+  Windows, `Mono` on Linux/Proton, `CoreCLR` on native Linux Pulsar Interim).
 - Recommended companions:
-  - our **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop `3857123420`, the plugin's
-    primary target; for HUD radar GPS markers and the global map; the fork sends its `UniverseMap`
+  - our **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop
+    [`3857123420`](https://steamcommunity.com/sharedfiles/filedetails/?id=3857123420), the plugin's
+    primary target; draws GPS on the HUD radar and global map, and sends its `UniverseMap`
     open/closed state on mod-message channel `85624360121` since v1.5.17),
-  - TacMap (workshop `3837188421`; full-screen 3D map).
-
-With the original, un-forked SE MiniMap (workshop `1939217705`) or with no map mod, ordinary GPS are
-still hidden from the HUD and remain visible on the full-screen maps of whichever map mod is installed.
-The plugin works standalone with the plain game as well.
+  - TacMap (Workshop `3837188421`; full-screen 3D map, optional).
 
 ## Installation
 
 ### Pulsar PluginHub
 
 Once the plugin is listed in PluginHub: open Pulsar, select **Minimap GPS Hide** in the plugin list,
-enable it and restart/join a world. Pulsar downloads and compiles the sources from GitHub automatically.
-
-The compiled DLL lives in Pulsar's cache, for example on Linux/Proton:
+enable it and restart/join a world. Pulsar downloads and compiles the sources from GitHub
+automatically. The compiled DLL lives in Pulsar's cache, for example on Linux/Proton:
 
 ```
 ~/.local/share/Steam/steamapps/common/SpaceEngineers/Pulsar/Legacy/GitHub/Minimap GPS Hide-<hash>/Bin/plugin.dll
@@ -65,16 +80,17 @@ The compiled DLL lives in Pulsar's cache, for example on Linux/Proton:
 
 ### Manual / local install
 
-Prebuilt binaries are not committed to the repository (Pulsar caches can run the same plugin twice if
-a local copy duplicates a PluginHub entry). To install manually, build `src/*.cs` against the installed
-game assemblies (see **Building and testing**) and use any prebuilt archive attached to a GitHub
-Release, if one is published.
+Prebuilt binaries are not committed to the repository (a local copy next to a PluginHub entry can
+make Pulsar load the plugin twice). To install manually, compile `src/*.cs` against the installed
+game assemblies (see **Building and testing**) or use a prebuilt archive from a GitHub Release, if
+one is published.
 
 1. Create `Pulsar/Legacy/Local/MinimapGpsHide/` inside the Pulsar folder (for Proton this is under
    `~/.local/share/Steam/steamapps/common/SpaceEngineers/Pulsar/Legacy/Local/MinimapGpsHide/`).
+   Native Linux Pulsar looks directly in `~/.local/share/Pulsar/Legacy/Local/`.
 2. Copy there the compiled `MinimapGpsHide.dll` together with a local descriptor XML
-   (`<PluginData>` with `Id` = `pulsar-minimap-gps-hide`), or simply place the DLL and XML directly in
-   `Pulsar/Legacy/Local/`.
+   (`<PluginData>` with `Id` = `pulsar-minimap-gps-hide`), or simply place the DLL and XML directly
+   in `Pulsar/Legacy/Local/`.
 3. Start the game through Pulsar, enable **Minimap GPS Hide** in the plugin list and load a world.
 
 ## Configuration
@@ -82,15 +98,17 @@ Release, if one is published.
 The plugin reads and writes an optional text file `MinimapGpsHide.cfg` in the Space Engineers user
 data folder, inside the `Storage` subdirectory:
 
-- Windows / Proton: `%APPDATA%\SpaceEngineers\Storage\MinimapGpsHide.cfg` (for Proton this is under
-  `steamapps/compatdata/244850/pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers/Storage/`);
-- native Linux Pulsar: `~/.config/SpaceEngineers/Storage/MinimapGpsHide.cfg`.
+- **Windows / Proton:** `%APPDATA%\SpaceEngineers\Storage\MinimapGpsHide.cfg` (for Proton this is
+  under `steamapps/compatdata/244850/pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers/Storage/`);
+- **native Linux Pulsar:** `~/.config/SpaceEngineers/Storage/MinimapGpsHide.cfg`.
 
 This location is independent of Pulsar's compiled-plugin cache (`Legacy/GitHub/<name>-<hash>/Bin` or
 `Legacy/Local`), so your settings survive plugin updates and cache recompilation. The `Storage`
-directory is created automatically when the plugin saves a setting. For migration, if the new file
-does not exist yet, the plugin reads the old `MinimapGpsHide.cfg` next to the loaded plugin DLL (if
-present) and immediately copies it to `Storage/MinimapGpsHide.cfg`.
+directory is created automatically when the plugin saves a setting.
+
+Updating from an older version? If the new file does not exist yet, the plugin reads the old
+`MinimapGpsHide.cfg` placed next to the loaded plugin DLL (if present) and immediately copies it to
+`Storage/MinimapGpsHide.cfg`.
 
 If the file is missing, the defaults apply (`HideMode=Always`, no saved H mode).
 
@@ -119,6 +137,33 @@ Notes on the H signal mode:
 - Objectives/contracts and other vanilla signals (beacons, antennas, etc.) follow the restored mode;
   ordinary GPS are still handled only by the plugin's own filter.
 - The `H` key is no longer needed to hide ordinary GPS — the plugin hides them.
+
+## Compatibility
+
+- **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop
+  [`3857123420`](https://steamcommunity.com/sharedfiles/filedetails/?id=3857123420)) — primary
+  target: the plugin hides ordinary vanilla HUD GPS so they do not duplicate the fork's HUD minimap
+  and handles `Escape` for the fork's global map. Works with the original SE MiniMap (`1939217705`)
+  and with no map mod too (ordinary GPS are still hidden from the HUD and stay visible on the
+  full-screen maps of whichever map mod is installed).
+- **GPS Folders** (`StarCpt/SE-GpsFolders`) and our **GPS Distance Helper - GPS Folders Compatible**
+  fork (Workshop [`3856912495`](https://steamcommunity.com/sharedfiles/filedetails/?id=3856912495)) —
+  compatible. Minimap GPS Hide never reads or edits GPS `Description`, names, folder tags or the GPS
+  collection: ordinary HUD markers are only skipped in `MyHudMarkerRender.AddGPS`, while folders, the
+  GPS terminal list and full-screen maps keep using the untouched GPS entries. Its Harmony targets
+  (`MyHudMarkerRender.AddGPS`, `MyHudMarkerRender.ChangeSignalMode`,
+  `MyGuiScreenGamePlay.HandleUnhandledInput`) do not overlap with SE-GpsFolders patches
+  (`MyGpsCollection.ScanText`, `MyGps.ConvertToString`, `MyTerminalGpsController.*`,
+  `MyGuiScreenTerminal.CreateGpsPageControls`); GPS Distance Helper is an in-game script that only
+  rewrites `IMyGps.Description` (preserving the `f:<folder>\n` folder prefix in our fork) and uses
+  no Harmony patches. Verified by source review and by co-loading all three in the same client
+  session (Pulsar 2.4.3 Interim log: GPS Folders enabled, GPS Distance Helper `3856912495` loaded,
+  Minimap GPS Hide patches installed); a dedicated play-test of every folder/distance command
+  together is still recommended.
+- **TacMap** (Workshop `3837188421`) — works alongside it; TacMap's own full-screen map and active
+  destination marker are not affected by the HUD GPS filter.
+- **GPS Marker Scaling** — no incompatibility: that plugin patches `PointOfInterest.Draw`, while this
+  one only patches `MyHudMarkerRender.AddGPS`.
 
 ## How it works
 
@@ -177,8 +222,6 @@ Errors are throttled and never break the game.
 - The plugin targets SE 1.211.19 / Pulsar 2.4.x Legacy runtimes (`CLR`, `CoreCLR`, `Mono`) and was
   confirmed working on native Linux Pulsar 2.4.3 Interim (CoreCLR / .NET 10): all Harmony patches
   install and Escape handling works in the game log.
-- No incompatibility with GPS Marker Scaling: that plugin patches `PointOfInterest.Draw`, while this
-  one only patches `MyHudMarkerRender.AddGPS`.
 - No Pulsar dependency IDs and no NuGet packages.
 
 ## Building and testing

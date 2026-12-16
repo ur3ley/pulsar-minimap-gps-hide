@@ -11,6 +11,8 @@ namespace MinimapGpsHide
     /// <summary>
     /// Client-side Pulsar plugin, designed primarily for SE MiniMap (RADAR) - GPS Inbox and Tracking Fork
     /// (Workshop 3857123420, our fork): hides ordinary vanilla HUD GPS so they do not duplicate the fork HUD minimap.
+    /// Compatible with GPS Folders (SE-GpsFolders) and GPS Distance Helper - GPS Folders Compatible (3856912495):
+    /// they store folders/distance in MyGps.Description, which this plugin never reads or modifies.
     /// 1) Default mode (Always): ordinary vanilla HUD GPS markers (ContractId == 0 && !IsObjective)
     ///    are never shown in the normal HUD; objectives/contracts stay vanilla.
     /// 2) Persists and restores the vanilla H-key signal display mode
