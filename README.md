@@ -30,8 +30,8 @@ method or field, the plugin logs a warning and leaves vanilla behaviour intact.
 ## Requirements
 
 - Space Engineers 1 client (tested with 1.211.19).
-- [Pulsar](https://github.com/SpaceGT/Pulsar) 2.4.x for Space Engineers 1 (Legacy runtime: CLR on
-  Windows, Mono on Linux/Proton).
+- [Pulsar](https://github.com/SpaceGT/Pulsar) 2.4.x for Space Engineers 1 (Legacy runtimes: CLR on
+  Windows, Mono on Linux/Proton, CoreCLR on native Linux Pulsar Interim).
 - Optional but recommended companions:
   - the MiniMap radar fork (for HUD radar GPS markers and the global map; the fork sends its
     `UniverseMap` open/closed state on mod-message channel `85624360121` since v1.5.17),
@@ -56,20 +56,32 @@ The compiled DLL lives in Pulsar's cache, for example on Linux/Proton:
 
 ### Manual / local install
 
-1. Use the prebuilt files in `dist/` (or compile `src/*.cs` against the installed game assemblies).
-2. Create `Pulsar/Legacy/Local/MinimapGpsHide/` inside the Pulsar folder (for Proton this is under
+Prebuilt binaries are not committed to the repository (Pulsar caches can run the same plugin twice if
+a local copy duplicates a PluginHub entry). To install manually, build `src/*.cs` against the installed
+game assemblies (see **Building and testing**) and use any prebuilt archive attached to a GitHub
+Release, if one is published.
+
+1. Create `Pulsar/Legacy/Local/MinimapGpsHide/` inside the Pulsar folder (for Proton this is under
    `~/.local/share/Steam/steamapps/common/SpaceEngineers/Pulsar/Legacy/Local/MinimapGpsHide/`).
-3. Copy there `dist/MinimapGpsHide.dll`, `dist/MinimapGpsHide.xml` (or `dist/plugin.xml`) and
-   optionally `dist/MinimapGpsHide.cfg`.
-4. Start the game through Pulsar, enable **Minimap GPS Hide** in the plugin list and load a world.
+2. Copy there the compiled `MinimapGpsHide.dll` together with a local descriptor XML
+   (`<PluginData>` with `Id` = `pulsar-minimap-gps-hide`), or simply place the DLL and XML directly in
+   `Pulsar/Legacy/Local/`.
+3. Start the game through Pulsar, enable **Minimap GPS Hide** in the plugin list and load a world.
 
 ## Configuration
 
-The plugin reads an optional text file `MinimapGpsHide.cfg` placed next to the loaded plugin DLL:
+The plugin reads and writes an optional text file `MinimapGpsHide.cfg` in the Space Engineers user
+data folder, inside the `Storage` subdirectory:
 
-- manual install: `Pulsar/Legacy/Local/MinimapGpsHide/MinimapGpsHide.cfg`
-- PluginHub install: `Pulsar/Legacy/GitHub/Minimap GPS Hide-<hash>/Bin/MinimapGpsHide.cfg`
-  (`<hash>` is Pulsar's cache suffix; create the file if it does not exist)
+- Windows / Proton: `%APPDATA%\SpaceEngineers\Storage\MinimapGpsHide.cfg` (for Proton this is under
+  `steamapps/compatdata/244850/pfx/drive_c/users/steamuser/AppData/Roaming/SpaceEngineers/Storage/`);
+- native Linux Pulsar: `~/.config/SpaceEngineers/Storage/MinimapGpsHide.cfg`.
+
+This location is independent of Pulsar's compiled-plugin cache (`Legacy/GitHub/<name>-<hash>/Bin` or
+`Legacy/Local`), so your settings survive plugin updates and cache recompilation. The `Storage`
+directory is created automatically when the plugin saves a setting. For migration, if the new file
+does not exist yet, the plugin reads the old `MinimapGpsHide.cfg` next to the loaded plugin DLL (if
+present) and immediately copies it to `Storage/MinimapGpsHide.cfg`.
 
 If the file is missing, the defaults apply (`HideMode=Always`, no saved H mode).
 
@@ -107,7 +119,7 @@ Three Harmony patches against the installed game (all guarded by `try/catch`):
    (skips the original) for ordinary GPS when `GpsFilter.ShouldSuppress(...)` says so. Objectives and
    contract GPS (`IsObjective || ContractId != 0`) always pass through.
 2. **Postfix on `MyHudMarkerRender.ChangeSignalMode()`** — saves the current `SignalDisplayMode` to
-   `MinimapGpsHide.cfg` immediately; a polling fallback in `Update()` catches direct changes.
+   `Storage/MinimapGpsHide.cfg` immediately; a polling fallback in `Update()` catches direct changes.
 3. **Prefix on `Sandbox.Game.Gui.MyGuiScreenGamePlay.HandleUnhandledInput(bool)`** — swallows only the
    raw `Escape` / `MAIN_MENU` press of the frame while a mod HUD window that closes itself on Escape is
    open (`ModWindowState`):
@@ -134,8 +146,8 @@ reflection, without a compile-time dependency on the mods:
   mod-message channel `85624360121` (`MiniMapTacticalState`, payload `bool mapOpen`); plus Rich HUD
   Master (`RichHudTerminal`, `RebindDialog`) and Text HUD API (`UIFun.ModUI` → `FontTexture`) state.
 
-The plugin unsubscribes from the mod-message channel on dispose and never calls `UnpatchAll()` (other
-plugins may share Harmony).
+On dispose the plugin unsubscribes from the mod-message channel and removes only its own Harmony
+patches (`UnpatchAll(_harmony.Id)`), leaving other plugins' patches untouched.
 
 ## Diagnostics
 
@@ -153,8 +165,9 @@ Errors are throttled and never break the game.
 - `Always` hides ordinary GPS on the HUD with no replacement from this plugin. Use it together with
   the MiniMap radar fork (which draws GPS on its HUD radar and global map) or TacMap (which draws its
   own full-screen map and active destination marker).
-- The plugin targets SE 1.211.19 / Pulsar 2.4.x Legacy runtimes (`CLR`, `Mono`). It is not declared
-  for the CoreCLR / .NET 10 runtime.
+- The plugin targets SE 1.211.19 / Pulsar 2.4.x Legacy runtimes (`CLR`, `CoreCLR`, `Mono`) and was
+  confirmed working on native Linux Pulsar 2.4.3 Interim (CoreCLR / .NET 10): all Harmony patches
+  install and Escape handling works in the game log.
 - No incompatibility with GPS Marker Scaling: that plugin patches `PointOfInterest.Draw`, while this
   one only patches `MyHudMarkerRender.AddGPS`.
 - No Pulsar dependency IDs and no NuGet packages.
@@ -165,14 +178,14 @@ The project is a plain C# source tree (`src/*.cs`, C# 7.3 compatible) with no Nu
 PluginHub compiles it with Roslyn from the `src` directory against the Space Engineers assemblies; the
 same files also compile with the Mono C# compiler (`csc` 3.9 / Mono 6.12) against the installed client
 assemblies (`Bin64/Sandbox.Common.dll`, `Sandbox.Game.dll`, `VRage*.dll`, `VRage.Input.dll`) and
-Pulsar's `0Harmony.dll`. `dist/` holds a prebuilt `MinimapGpsHide.dll` built that way, together with
-its `MinimapGpsHide.xml`/`plugin.xml` descriptors and default `MinimapGpsHide.cfg`.
+Pulsar's `0Harmony.dll`.
 
 Verified on 2026-12-16 (Linux, Mono csc 3.9, SE 1.211.19, Pulsar 2.4.3): the build succeeds, the
-offline checks pass (161 PASS, 0 FAIL: config parsing, GPS filter/visibility truth tables, H signal
-mode persistence, mod HUD window/Escape logic and Harmony target preflight), and the same `src/*.cs`
-compile cleanly against the Space Engineers dedicated-server assemblies (the reference set PluginHub
-uses). In-game play-testing is still recommended before relying on it on a live server.
+sources compile cleanly against both the installed client assemblies and the Space Engineers
+dedicated-server assembly reference set used by PluginHub, and the plugin was loaded in-game on
+native Linux Pulsar 2.4.3 Interim (CoreCLR): the log shows all three Harmony patches installed,
+the MiniMap state channel subscribed, the saved H mode restored and Escape suppression working.
+In-game play-testing on other setups is still recommended before relying on it on a live server.
 
 ## Publishing
 

@@ -1,6 +1,7 @@
-# Build outputs (dist/ is committed for manual installs; rebuild with ./build.sh)
+# Build outputs (prebuilt DLLs are not committed; rebuild with ./build.sh or use a GitHub Release)
 bin/
 obj/
+dist/
 .vs/
 .idea/
 *.user

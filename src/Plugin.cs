@@ -139,11 +139,21 @@ namespace MinimapGpsHide
 
         public void Dispose()
         {
-            // Do not call UnpatchAll(): other plugins share the Harmony instance space.
             if (_subscribedEscapeChannel)
             {
                 MiniMapEscape.Unsubscribe();
                 _subscribedEscapeChannel = false;
+            }
+            if (_harmony != null)
+            {
+                try
+                {
+                    // Remove only our own patches (our Harmony id), never other plugins' patches.
+                    _harmony.UnpatchAll(_harmony.Id);
+                }
+                catch
+                {
+                }
             }
             _harmony = null;
             _patched = false;
