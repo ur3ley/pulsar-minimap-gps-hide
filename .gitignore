@@ -1,0 +1,14 @@
+# Build outputs (dist/ is committed for manual installs; rebuild with ./build.sh)
+bin/
+obj/
+.vs/
+.idea/
+*.user
+
+# Test binaries
+tests/TestRunner.exe
+tests/TestRunner.exe.mdb
+tests/*.pdb
+
+# Local PluginHub fork checkout / scratch
+pluginhub/PluginHub/

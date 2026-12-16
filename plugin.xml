@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+  <Id>pulsar-minimap-gps-hide</Id>
+  <FriendlyName>Minimap GPS Hide</FriendlyName>
+  <Author>ur3ley</Author>
+  <Tooltip>Hides ordinary vanilla HUD GPS markers; saves H signal mode; first Escape closes mod HUD windows (MiniMap global map, Rich HUD terminal/RebindDialog, Text HUD API menus/dialogs) without opening the vanilla menu.</Tooltip>
+  <Description>Client-side Pulsar plugin. Default mode Always: ordinary vanilla HUD GPS markers (ContractId == 0 and not objective) are never shown in the normal game HUD - they remain available on full-screen maps (TacMap waypoint list/3D map, MiniMap fork global map) and TacMap's own active destination marker (double-click in TacMap) still renders independently. Objectives and contract/scenario GPS stay vanilla.
+
+Also persists the vanilla H-key signal display mode (MyHudMarkerRender.SignalDisplayMode: DefaultMode/FullDisplay/NoNames/Off; in SE 1.211.19 the key cycles through these 4 states) in MinimapGpsHide.cfg and restores the exact saved state when a world/session loads.
+
+Escape: intercepts the first Escape press while a mod HUD window that handles Escape itself is open, so the window closes without opening the vanilla pause/main menu; the second Escape outside windows opens the vanilla menu as usual. Works for: MiniMap global map (our SE MiniMap RADAR fork, UniverseMap; mod message channel 85624360121 and/or live UniverseMap.IsActive reflection); Rich HUD Master / RichHudFramework terminal opened with F2 (RichHudTerminal) and its RebindDialog; Text HUD API (UIFun) PlayerMenu (F2 while chat entry is open), AdminMenu (Alt+F10) and active FontUI dialogs (FontTexture.ActiveDialog). Harmony prefix on MyGuiScreenGamePlay.HandleUnhandledInput returns false for that single frame; the mod still receives Escape and closes its window.
+
+MinimapGpsHide.cfg next to the DLL: HideMode=Always|OnlyWhenMapsVisible (default Always), SignalDisplayMode=DefaultMode|FullDisplay|NoNames|Off (saved automatically when you press H).
+
+Does not modify the game world or other players. Open the game log and search for [MinimapGpsHide] for diagnostics.
+Rollback: disable the plugin in Pulsar or delete Pulsar/Legacy/Local/MinimapGpsHide.</Description>
+  <SourceDirectories>
+    <Directory>src</Directory>
+  </SourceDirectories>
+  <Hidden>false</Hidden>
+  <Runtimes>CLR,Mono</Runtimes>
+  <Commit>local</Commit>
+</PluginData>
