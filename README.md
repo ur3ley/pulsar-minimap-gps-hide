@@ -56,7 +56,7 @@ The compiled DLL lives in Pulsar's cache, for example on Linux/Proton:
 
 ### Manual / local install
 
-1. Build with `./build.sh` (or use the prebuilt files in `dist/`).
+1. Use the prebuilt files in `dist/` (or compile `src/*.cs` against the installed game assemblies).
 2. Create `Pulsar/Legacy/Local/MinimapGpsHide/` inside the Pulsar folder (for Proton this is under
    `~/.local/share/Steam/steamapps/common/SpaceEngineers/Pulsar/Legacy/Local/MinimapGpsHide/`).
 3. Copy there `dist/MinimapGpsHide.dll`, `dist/MinimapGpsHide.xml` (or `dist/plugin.xml`) and
@@ -161,27 +161,25 @@ Errors are throttled and never break the game.
 
 ## Building and testing
 
-The project is a plain C# source tree (`src/*.cs`) with no NuGet dependencies; PluginHub compiles it
-with Roslyn from the `src` directory. For local builds, `build.sh` uses the Mono C# compiler (`csc`
-3.9 / Mono 6.12) against the installed client assemblies and Pulsar's `0Harmony.dll`.
+The project is a plain C# source tree (`src/*.cs`, C# 7.3 compatible) with no NuGet dependencies.
+PluginHub compiles it with Roslyn from the `src` directory against the Space Engineers assemblies; the
+same files also compile with the Mono C# compiler (`csc` 3.9 / Mono 6.12) against the installed client
+assemblies (`Bin64/Sandbox.Common.dll`, `Sandbox.Game.dll`, `VRage*.dll`, `VRage.Input.dll`) and
+Pulsar's `0Harmony.dll`. `dist/` holds a prebuilt `MinimapGpsHide.dll` built that way, together with
+its `MinimapGpsHide.xml`/`plugin.xml` descriptors and default `MinimapGpsHide.cfg`.
 
-```bash
-./build.sh    # -> dist/MinimapGpsHide.dll, MinimapGpsHide.xml, plugin.xml, MinimapGpsHide.cfg
-./test.sh     # offline tests: config parsing, GPS filter and Escape/H truth tables, Harmony target preflight
-```
-
-Environment overrides: `SE_DIR`, `BIN64`, `PULSAR`, `HARMONY`, `MONO_API`, `OUT`, `CSC`.
-`MinimapGpsHide.csproj` is an equivalent SDK-style project (`net48`) for `dotnet build`.
-
-Verified on 2026-12-16 (Linux, Mono csc 3.9, SE 1.211.19, Pulsar 2.4.3): `build.sh` succeeds,
-`test.sh` reports 161 PASS checks, and the same `src/*.cs` compile cleanly against the Space Engineers
-dedicated-server assemblies (the reference set PluginHub uses). In-game play-testing is still
-recommended before relying on it on a live server.
+Verified on 2026-12-16 (Linux, Mono csc 3.9, SE 1.211.19, Pulsar 2.4.3): the build succeeds, the
+offline checks pass (161 PASS, 0 FAIL: config parsing, GPS filter/visibility truth tables, H signal
+mode persistence, mod HUD window/Escape logic and Harmony target preflight), and the same `src/*.cs`
+compile cleanly against the Space Engineers dedicated-server assemblies (the reference set PluginHub
+uses). In-game play-testing is still recommended before relying on it on a live server.
 
 ## Publishing
 
-PluginHub descriptor (`MinimapGpsHide.xml`), pull-request text and step-by-step publication commands
-are in [`pluginhub/`](pluginhub/). Russian documentation: [`README.ru.md`](README.ru.md).
+The PluginHub descriptor is [`MinimapGpsHide.xml`](MinimapGpsHide.xml)
+(`Id` `F8ECA89E-C810-4337-9937-931B2BAF43E0`, `RepoId` `ur3ley/pulsar-minimap-gps-hide`). The catalog
+entry is submitted as a pull request to
+[StarCpt/PluginHub](https://github.com/StarCpt/PluginHub/pull/505).
 
 ## License
 
