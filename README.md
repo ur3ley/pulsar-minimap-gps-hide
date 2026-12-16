@@ -3,8 +3,16 @@
 Client-side [Pulsar](https://github.com/SpaceGT/Pulsar) plugin for Space Engineers 1 that keeps the HUD
 clean and remembers how you like your vanilla signals.
 
+**Primary target:** our **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop item
+[`3857123420`](https://steamcommunity.com/sharedfiles/filedetails/?id=3857123420)). The plugin is
+designed primarily for that fork: it hides ordinary vanilla HUD GPS markers so they do not duplicate
+the GPS markers drawn by the fork's HUD minimap, remembers the vanilla `H` signal mode, and makes the
+first `Escape` close the fork's global map (as well as Rich HUD Master / Text HUD API windows) without
+opening the vanilla pause menu. It is compatible with the fork and works alongside it out of the box.
+
 - **Hides ordinary vanilla HUD GPS markers** (`ContractId == 0` and not an objective) so they do not
-  clutter the normal game HUD. Objectives and contract/scenario GPS stay completely vanilla.
+  clutter the normal game HUD or duplicate the fork's HUD minimap. Objectives and contract/scenario
+  GPS stay completely vanilla.
 - **Keeps the 4-state vanilla H signal mode** (`DefaultMode`, `FullDisplay`, `NoNames`, `Off`). The game
   itself resets this on every launch; the plugin saves the mode you cycle to with `H` in
   `MinimapGpsHide.cfg` and restores exactly that mode when a world/session loads.
@@ -32,9 +40,10 @@ method or field, the plugin logs a warning and leaves vanilla behaviour intact.
 - Space Engineers 1 client (tested with 1.211.19).
 - [Pulsar](https://github.com/SpaceGT/Pulsar) 2.4.x for Space Engineers 1 (Legacy runtimes: CLR on
   Windows, Mono on Linux/Proton, CoreCLR on native Linux Pulsar Interim).
-- Optional but recommended companions:
-  - the MiniMap radar fork (for HUD radar GPS markers and the global map; the fork sends its
-    `UniverseMap` open/closed state on mod-message channel `85624360121` since v1.5.17),
+- Recommended companions:
+  - our **SE MiniMap (RADAR) — GPS Inbox & Tracking Fork** (Workshop `3857123420`, the plugin's
+    primary target; for HUD radar GPS markers and the global map; the fork sends its `UniverseMap`
+    open/closed state on mod-message channel `85624360121` since v1.5.17),
   - TacMap (workshop `3837188421`; full-screen 3D map).
 
 With the original, un-forked SE MiniMap (workshop `1939217705`) or with no map mod, ordinary GPS are
