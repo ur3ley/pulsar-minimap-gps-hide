@@ -8,7 +8,10 @@ namespace MinimapGpsHide
         Always = 0,
 
         /// <summary>Hide ordinary vanilla GPS only while MiniMap HUD minimap or TacMap full-screen map is active.</summary>
-        OnlyWhenMapsVisible = 1
+        OnlyWhenMapsVisible = 1,
+
+        /// <summary>Never hide ordinary vanilla GPS (manual fallback; same as ShowVanillaGps toggle).</summary>
+        Never = 2
     }
 
     /// <summary>
@@ -26,6 +29,9 @@ namespace MinimapGpsHide
         {
             // Keep objectives and contract/scenario GPS vanilla.
             if (isObjective || contractId != 0)
+                return false;
+
+            if (mode == GpsHideMode.Never)
                 return false;
 
             if (mode == GpsHideMode.OnlyWhenMapsVisible)
@@ -51,6 +57,13 @@ namespace MinimapGpsHide
                 || string.Equals(value, "all", StringComparison.OrdinalIgnoreCase))
             {
                 mode = GpsHideMode.Always;
+                return true;
+            }
+            if (string.Equals(value, "Never", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "Off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                mode = GpsHideMode.Never;
                 return true;
             }
             return false;

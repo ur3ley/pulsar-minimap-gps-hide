@@ -13,7 +13,7 @@ namespace MinimapGpsHide
     /// This survives Pulsar cache updates; the old "next to the DLL" path is read once
     /// for migration when the new file does not exist yet.
     /// Supports:
-    ///   HideMode=Always|OnlyWhenMapsVisible  (or legacy bare line "Always"/"OnlyWhenMapsVisible")
+    ///   HideMode=Always|OnlyWhenMapsVisible|Never  (or legacy bare line "Always"/"OnlyWhenMapsVisible")
     ///   SignalDisplayMode=DefaultMode|FullDisplay|NoNames|Off (or 0..3)
     /// </summary>
     internal static class PluginConfig
@@ -123,7 +123,7 @@ namespace MinimapGpsHide
                 Directory.CreateDirectory(_storageDirectory);
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("# MinimapGpsHide config");
-                sb.AppendLine("# HideMode: Always | OnlyWhenMapsVisible");
+                sb.AppendLine("# HideMode: Always | OnlyWhenMapsVisible | Never");
                 sb.AppendLine("HideMode=" + GpsFilter.Mode);
                 sb.AppendLine("# Vanilla H signal display mode restored at session start:");
                 sb.AppendLine("# DefaultMode | FullDisplay | NoNames | Off (or 0..3); remove line to disable");

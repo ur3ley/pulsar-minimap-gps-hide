@@ -26,6 +26,7 @@ namespace MinimapGpsHide
         private Harmony _harmony;
         private bool _patched;
         private bool _subscribedEscapeChannel;
+        private bool _subscribedVanillaGpsChannel;
 
         public void Init(object gameInstance)
         {
@@ -117,12 +118,30 @@ namespace MinimapGpsHide
                     }
                 }
 
+                // Patch 4: suppress game camera/turret/searchlight/third-person wheel zoom while
+                // the MiniMap fork's global map is open (raw wheel paths bypass input controls).
+                PatchNoWheelZoom("Sandbox.Game.Entities.MyCameraBlock", "ChangeZoom", new Type[] { typeof(int) });
+                PatchNoWheelZoom("Sandbox.Game.Entities.MyCameraBlock", "ChangeZoomPrecise", new Type[] { typeof(float) });
+                PatchNoWheelZoom("Sandbox.Game.Weapons.MyLargeTurretBase", "ChangeZoom", new Type[] { typeof(int) });
+                PatchNoWheelZoom("Sandbox.Game.Weapons.MyLargeTurretBase", "ChangeZoomPrecise", new Type[] { typeof(float) });
+                PatchNoWheelZoom("SpaceEngineers.Game.Entities.Blocks.MySearchlight", "ChangeZoom", new Type[] { typeof(int) });
+                PatchNoWheelZoom("SpaceEngineers.Game.Entities.Blocks.MySearchlight", "ChangeZoomPrecise", new Type[] { typeof(float) });
+                PatchNoWheelZoom("Sandbox.Engine.Utils.MyThirdPersonSpectator", "UpdateZoom", Type.EmptyTypes);
+
                 // Subscribe to MiniMapTacticalState mod message channel (fork v1.5.17+).
                 _subscribedEscapeChannel = MiniMapEscape.Subscribe();
                 MinimapVisibility.Log(
                     _subscribedEscapeChannel
                         ? "Subscribed to MiniMap UniverseMap state channel " + MiniMapEscape.UniverseMapStateChannel
                         : "WARN: failed to subscribe to MiniMap UniverseMap state channel; using reflection fallback"
+                );
+
+                // Subscribe to MiniMap ShowVanillaGps channel (fork v1.5.59+).
+                _subscribedVanillaGpsChannel = MiniMapVanillaGps.Subscribe();
+                MinimapVisibility.Log(
+                    _subscribedVanillaGpsChannel
+                        ? "Subscribed to MiniMap ShowVanillaGps channel " + MiniMapVanillaGps.ShowVanillaGpsChannel
+                        : "WARN: failed to subscribe to MiniMap ShowVanillaGps channel; using reflection fallback"
                 );
 
                 MinimapVisibility.Log(
@@ -147,6 +166,11 @@ namespace MinimapGpsHide
                 MiniMapEscape.Unsubscribe();
                 _subscribedEscapeChannel = false;
             }
+            if (_subscribedVanillaGpsChannel)
+            {
+                MiniMapVanillaGps.Unsubscribe();
+                _subscribedVanillaGpsChannel = false;
+            }
             if (_harmony != null)
             {
                 try
@@ -168,6 +192,7 @@ namespace MinimapGpsHide
             {
                 SignalModePersistence.Tick();
                 MiniMapEscape.Tick();
+                MiniMapVanillaGps.Tick();
                 ModWindowState.Tick();
                 if (_patched && GpsFilter.Mode == GpsHideMode.OnlyWhenMapsVisible)
                 {
@@ -181,6 +206,47 @@ namespace MinimapGpsHide
             }
         }
 
+        private void PatchNoWheelZoom(string typeName, string methodName, Type[] parameters)
+        {
+            try
+            {
+                Type type = AccessTools.TypeByName(typeName);
+                if (type == null)
+                {
+                    MinimapVisibility.Log("WARN: zoom patch target type not found: " + typeName + "." + methodName);
+                    return;
+                }
+                MethodInfo target = AccessTools.Method(type, methodName, parameters);
+                if (target == null)
+                {
+                    MinimapVisibility.Log("WARN: zoom patch target method not found: " + typeName + "." + methodName);
+                    return;
+                }
+                MethodInfo prefix = AccessTools.Method(typeof(Plugin), nameof(SuppressWheelZoomPrefix));
+                if (prefix == null)
+                    return;
+                _harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+                MinimapVisibility.Log("Harmony prefix installed on " + type.FullName + "." + methodName + " (wheel zoom blocked while MiniMap map open)");
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("WARN: failed to patch zoom target " + typeName + "." + methodName + ": " + e.Message);
+            }
+        }
+
+        // Returns false (skip original zoom method) while the MiniMap global map is open.
+        private static bool SuppressWheelZoomPrefix()
+        {
+            try
+            {
+                return !MiniMapEscape.IsUniverseMapOpen();
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
         // Harmony prefix on MyHudMarkerRender.AddGPS(MyGps gps).
         // Return false to skip the original method (no vanilla POI is created for this GPS).
         private static bool AddGpsPrefix(MyGps gps)
@@ -188,6 +254,11 @@ namespace MinimapGpsHide
             try
             {
                 if (gps == null)
+                    return true;
+
+                // Mod toggle "Show vanilla GPS markers" (MiniMap fork v1.5.59+): skip hiding
+                // entirely while enabled; H (SignalDisplayMode) still works normally.
+                if (MiniMapVanillaGps.IsShowVanillaGps())
                     return true;
 
                 GpsHideMode mode = GpsFilter.Mode;

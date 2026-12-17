@@ -4,6 +4,11 @@
 Space Engineers 1. It keeps your HUD clean, remembers how you like your vanilla signals, and stops
 the first `Escape` press over mod HUD windows from also opening the vanilla pause menu.
 
+## v1.6 additions (for MiniMap fork v1.5.59+)
+
+- **Show vanilla GPS markers:** the fork Player Menu toggle / `/map vanillagps on|off` is received on mod message channel `85624360122` (bool, reflection fallback on `SaveDataBasic.ShowVanillaGps`); while enabled, ordinary vanilla HUD GPS are not hidden. Manual fallback: `HideMode=Never`.
+- **Wheel zoom suppression under the open MiniMap global map:** Harmony prefixes on `MyCameraBlock`/`MyLargeTurretBase`/`MySearchlight` `ChangeZoom`/`ChangeZoomPrecise` and `MyThirdPersonSpectator.UpdateZoom` skip zoom while the map is open (channel `85624360121` / `UniverseMap.IsActive`).
+
 ## What is it for?
 
 The plugin is designed primarily for our
