@@ -27,6 +27,7 @@ namespace MinimapGpsHide
         private bool _patched;
         private bool _subscribedEscapeChannel;
         private bool _subscribedVanillaGpsChannel;
+        private bool _subscribedMouseLockChannel;
 
         public void Init(object gameInstance)
         {
@@ -128,6 +129,21 @@ namespace MinimapGpsHide
                 PatchNoWheelZoom("SpaceEngineers.Game.Entities.Blocks.MySearchlight", "ChangeZoomPrecise", new Type[] { typeof(float) });
                 PatchNoWheelZoom("Sandbox.Engine.Utils.MyThirdPersonSpectator", "UpdateZoom", Type.EmptyTypes);
 
+                // Patch 5 (v1.7): universal mouse camera/head/orbit/turret rotation suppression
+                // while the MiniMap fork's global map is open, coordinated with fork v1.5.66+.
+                if (MouseCameraLock.Install(_harmony))
+                {
+                    _subscribedMouseLockChannel = MouseCameraLock.Subscribe();
+                    if (!_subscribedMouseLockChannel)
+                    {
+                        MinimapVisibility.Log("WARN: mouse camera lock patched but handshake channel subscription failed; mod fallback stays active");
+                    }
+                }
+                else
+                {
+                    MinimapVisibility.Log("WARN: universal mouse camera lock not installed; mod fallback stays active");
+                }
+
                 // Subscribe to MiniMapTacticalState mod message channel (fork v1.5.17+).
                 _subscribedEscapeChannel = MiniMapEscape.Subscribe();
                 MinimapVisibility.Log(
@@ -161,6 +177,11 @@ namespace MinimapGpsHide
 
         public void Dispose()
         {
+            if (_subscribedMouseLockChannel)
+            {
+                MouseCameraLock.Unsubscribe();
+                _subscribedMouseLockChannel = false;
+            }
             if (_subscribedEscapeChannel)
             {
                 MiniMapEscape.Unsubscribe();

@@ -4,6 +4,22 @@
 Space Engineers 1. It keeps your HUD clean, remembers how you like your vanilla signals, and stops
 the first `Escape` press over mod HUD windows from also opening the vanilla pause menu.
 
+## v1.7 additions (for MiniMap fork v1.5.66+)
+
+- **Universal mouse camera/head/orbit/turret lock under the open MiniMap global map:** Harmony postfixes on
+  `VRage.Input.MyInputExtensions.GetRotation(IMyInput)` and `GetLookAroundRotation(IMyInput)` subtract only the
+  mouse-look part `(GetMouseYForGamePlayF, GetMouseXForGamePlayF) * 0.675` while the fork's `UniverseMap` is open
+  (channel `85624360121` / live `UniverseMap.IsActive`). This covers first/third-person and orbit views in all
+  seats (including DLC Jump Seats, foldable/passenger seats, beds, cryo, desks), the character, camera blocks,
+  turrets, searchlights and spectator camera; keyboard rotation/flight/ship controls, map cursor, clicks and wheel
+  stay untouched, and vanilla mouse look returns as soon as the map closes.
+- **Safe handshake with the fork (channels `85624360123`/`85624360124`):** the plugin activates the lock only after
+  the mod confirms cooperation, and the mod skips its old seat head-angle pre-offset / extra `MoveAndRotate` mouse
+  subtraction only while the plugin reports its patches installed. Older mod/plugin pairs keep their previous
+  behavior (no double subtraction, no regressions).
+- **Version:** plugin `1.7`, `AssemblyVersion`/`FileVersion` `1.7.0.0`. Offline tests: 191 passed (including the new
+  Harmony target/signature, mouse-part math and handshake tests).
+
 ## v1.6 additions (for MiniMap fork v1.5.59+)
 
 - **Show vanilla GPS markers:** the fork Player Menu toggle / `/map vanillagps on|off` is received on mod message channel `85624360122` (bool, reflection fallback on `SaveDataBasic.ShowVanillaGps`); while enabled, ordinary vanilla HUD GPS are not hidden. Manual fallback: `HideMode=Never`.
