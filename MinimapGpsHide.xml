@@ -11,5 +11,5 @@
   </SourceDirectories>
   <Hidden>false</Hidden>
   <Runtimes>CLR,CoreCLR,Mono</Runtimes>
-  <Commit>7fe42d6c3dff97302c9d7c0eb031829f31e1dafa</Commit>
+  <Commit>9c8b6bca142266a6174bb1f1fed0db8af649aa27</Commit>
 </PluginData>
