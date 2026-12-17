@@ -23,6 +23,9 @@ namespace MinimapGpsHide
 
         private static readonly Action<object> MessageHandler = OnMiniMapVanillaGpsState;
         private static volatile bool _showFromBus;
+        // Single cached state (v1.7.1): the result of the last GetState poll, returned
+        // between polls and never mixed with a stale reflection/channel value.
+        private static volatile bool _lastValue;
         private static object _lastSession;
         private static object _component;
         private static int _lastComponentSearchTick = int.MinValue / 2;
@@ -108,6 +111,7 @@ namespace MinimapGpsHide
                 {
                     _lastSession = null;
                     _component = null;
+                    _lastValue = false;
                     return false;
                 }
                 if (!ReferenceEquals(session, _lastSession))
@@ -117,18 +121,16 @@ namespace MinimapGpsHide
                     _lastComponentSearchTick = int.MinValue / 2;
                     _lastStatePollTick = int.MinValue / 2;
                     _showFromBus = false;
+                    _lastValue = false;
                     _hasLoggedState = false;
                 }
                 int now = Environment.TickCount;
                 if (unchecked(now - _lastStatePollTick) < StatePollIntervalMs)
-                    return CurrentReflectedValue();
+                    return _lastValue;
 
                 _lastStatePollTick = now;
-                bool show;
                 string source;
-                GetState(session, now, out show, out source);
-                LogTransition(show, source);
-                return show;
+                return UpdateState(session, now, out source);
             }
             catch (Exception e)
             {
@@ -137,11 +139,15 @@ namespace MinimapGpsHide
             }
         }
 
-        private static volatile bool _lastReflectedValue;
-
-        private static bool CurrentReflectedValue()
+        // Polls GetState once and stores exactly that result in the single cached field.
+        // Testable: session is only used when _component is null.
+        internal static bool UpdateState(object session, int now, out string source)
         {
-            return _component != null ? _lastReflectedValue : _showFromBus;
+            bool show;
+            GetState(session, now, out show, out source);
+            _lastValue = show;
+            LogTransition(show, source);
+            return show;
         }
 
         private static void GetState(object session, int now, out bool show, out string source)
@@ -166,7 +172,6 @@ namespace MinimapGpsHide
                         if (val is bool)
                         {
                             show = (bool)val;
-                            _lastReflectedValue = show;
                             source = "component";
                             return;
                         }

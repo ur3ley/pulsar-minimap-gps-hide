@@ -4,6 +4,13 @@
 Space Engineers 1. It keeps your HUD clean, remembers how you like your vanilla signals, and stops
 the first `Escape` press over mod HUD windows from also opening the vanilla pause menu.
 
+## v1.7.1 fixes
+
+- PluginHub manifest `Description` shortened to 964 characters (Pulsar limit 1000) and `Tooltip` to one short phrase.
+- `MiniMapVanillaGps.IsShowVanillaGps` now caches the single last polled result (`_lastValue`), so between polls it cannot return a stale reflection value while `GetState` fell back to the channel value (no flicker if a mod field is renamed).
+- README synced with the code: full Harmony patch list (AddGPS, ChangeSignalMode, HandleUnhandledInput, 7 zoom prefixes, 2 mouse-rotation postfixes), `HideMode=Never`/`Off`/`None` aliases, and dispose unsubscribes from both mod-message channels (85624360121/85624360122) plus the mouse-lock handshake (85624360124).
+- Version `1.7.1`, `AssemblyVersion`/`FileVersion` `1.7.1.0`; offline `./test.sh`: 202 passed, 0 failed (including new ShowVanillaGps cache and `HideMode=Never`/`Off`/`None` tests).
+
 ## v1.7 additions (for MiniMap fork v1.5.66+)
 
 - **Universal mouse camera/head/orbit/turret lock under the open MiniMap global map:** Harmony postfixes on
@@ -17,8 +24,8 @@ the first `Escape` press over mod HUD windows from also opening the vanilla paus
   the mod confirms cooperation, and the mod skips its old seat head-angle pre-offset / extra `MoveAndRotate` mouse
   subtraction only while the plugin reports its patches installed. Older mod/plugin pairs keep their previous
   behavior (no double subtraction, no regressions).
-- **Version:** plugin `1.7`, `AssemblyVersion`/`FileVersion` `1.7.0.0`. Offline tests: 191 passed (including the new
-  Harmony target/signature, mouse-part math and handshake tests).
+- **Version:** plugin `1.7` (current release `1.7.1`, `AssemblyVersion`/`FileVersion` `1.7.1.0`). Offline tests include
+  Harmony target/signature, mouse-part math and handshake checks (see **Building and testing**).
 
 ## v1.6 additions (for MiniMap fork v1.5.59+)
 
@@ -68,6 +75,12 @@ works standalone or with the original, un-forked SE MiniMap (Workshop `193921770
 - **Clean HUD with maps**: ordinary GPS remain available on full-screen maps — TacMap's waypoint list
   and 3D map, the MiniMap fork's global map — and TacMap's own active destination marker
   (double-click in TacMap) still renders independently.
+- **Map input protection under the open MiniMap global map**: the mouse wheel no longer zooms the
+  game camera/turret/searchlight/third-person camera, and mouse movement no longer rotates the
+  camera/head/orbit view in any seat (including DLC Jump Seats, foldable/passenger seats, beds,
+  cryo, desks), the character, camera blocks, turrets, searchlights or spectator camera. Keyboard
+  controls, map cursor, clicks and wheel on the map keep working normally; vanilla behaviour
+  returns when the map closes.
 - **Optional `OnlyWhenMapsVisible` mode** restores the older behaviour: hide ordinary GPS only while
   the HUD minimap is visible or the TacMap full-screen map is open (default is `Always`).
 
@@ -135,8 +148,8 @@ If the file is missing, the defaults apply (`HideMode=Always`, no saved H mode).
 
 | Key | Values | Default | Meaning |
 |-----|--------|---------|---------|
-| `HideMode` | `Always` \| `OnlyWhenMapsVisible` (aliases: `all`, `maps`) | `Always` | `Always`: ordinary vanilla HUD GPS are never shown. `OnlyWhenMapsVisible`: hide them only while the HUD minimap is visible or the TacMap full-screen map is open. |
-| `SignalDisplayMode` | `DefaultMode` \| `FullDisplay` \| `NoNames` \| `Off` (or `0`..`3`) | unset | Vanilla H signal mode to restore when a world/session loads. Written automatically whenever you press `H`; remove/comment the line to disable restoring. |
+| `HideMode` | `Always` \| `OnlyWhenMapsVisible` \| `Never` (aliases: `all`, `maps`, `Off`, `None`; key alias `Mode`) | `Always` | `Always`: ordinary vanilla HUD GPS are never shown. `OnlyWhenMapsVisible`: hide them only while the HUD minimap is visible or the TacMap full-screen map is open. `Never`: never hide them (manual fallback equivalent to the MiniMap fork's "Show vanilla GPS markers" toggle). |
+| `SignalDisplayMode` | `DefaultMode` \| `FullDisplay` \| `NoNames` \| `Off` (aliases: `Default`, `Full`, `Hidden`; or `0`..`3`; key alias `SignalMode`) | unset | Vanilla H signal mode to restore when a world/session loads. Written automatically whenever you press `H`; remove/comment the line to disable restoring. |
 
 Example:
 
@@ -173,7 +186,8 @@ Notes on the H signal mode:
   collection: ordinary HUD markers are only skipped in `MyHudMarkerRender.AddGPS`, while folders, the
   GPS terminal list and full-screen maps keep using the untouched GPS entries. Its Harmony targets
   (`MyHudMarkerRender.AddGPS`, `MyHudMarkerRender.ChangeSignalMode`,
-  `MyGuiScreenGamePlay.HandleUnhandledInput`) do not overlap with SE-GpsFolders patches
+  `MyGuiScreenGamePlay.HandleUnhandledInput`, camera/turret/searchlight/spectator zoom methods and
+  `MyInputExtensions.GetRotation`/`GetLookAroundRotation`) do not overlap with SE-GpsFolders patches
   (`MyGpsCollection.ScanText`, `MyGps.ConvertToString`, `MyTerminalGpsController.*`,
   `MyGuiScreenTerminal.CreateGpsPageControls`); GPS Distance Helper is an in-game script that only
   rewrites `IMyGps.Description` (preserving the `f:<folder>\n` folder prefix in our fork) and uses
@@ -188,7 +202,7 @@ Notes on the H signal mode:
 
 ## How it works
 
-Three Harmony patches against the installed game (all guarded by `try/catch`):
+Twelve Harmony patches against the installed game (all guarded by `try/catch`, all fail-open):
 
 1. **Prefix on `Sandbox.Game.GUI.HudViewers.MyHudMarkerRender.AddGPS(MyGps gps)`** — returns `false`
    (skips the original) for ordinary GPS when `GpsFilter.ShouldSuppress(...)` says so. Objectives and
@@ -206,6 +220,25 @@ Three Harmony patches against the installed game (all guarded by `try/catch`):
 
    The mod itself still receives that `Escape` and closes its window; the vanilla pause menu is not
    created. With no such window open, `Escape` opens the vanilla menu as usual.
+4. **Wheel zoom prefixes (7)** — skip zoom changes while the MiniMap fork global map is open:
+   `Sandbox.Game.Entities.MyCameraBlock.ChangeZoom(int)` and `ChangeZoomPrecise(float)`,
+   `Sandbox.Game.Weapons.MyLargeTurretBase.ChangeZoom(int)` and `ChangeZoomPrecise(float)`,
+   `SpaceEngineers.Game.Entities.Blocks.MySearchlight.ChangeZoom(int)` and `ChangeZoomPrecise(float)`,
+   and `Sandbox.Engine.Utils.MyThirdPersonSpectator.UpdateZoom()`.
+5. **Mouse rotation postfixes (2, v1.7)** — on
+   `VRage.Input.MyInputExtensions.GetRotation(VRage.Input.IMyInput)` and
+   `GetLookAroundRotation(VRage.Input.IMyInput)`. While the MiniMap fork global map is open, the
+   postfix subtracts only the mouse-look contribution
+   `(GetMouseYForGamePlayF, GetMouseXForGamePlayF) * 0.675` (`0.075 * 9`); keyboard/joystick rotation
+   stays intact. These two methods feed every gameplay camera path (`MyCockpit.Rotate`,
+   `MyCharacter`, camera blocks, turrets, searchlights, spectator), which covers first/third-person
+   and orbit views in all seats, including DLC Jump Seats, foldable/passenger seats, beds, cryo and
+   desks. Cursor movement, clicks and wheel on the map are read directly by the mod and are not
+   affected. The mouse lock activates only after a handshake with MiniMap fork v1.5.66+ (channels
+   `85624360123` plugin-status and `85624360124` mod-ready); the mod then skips its older seat
+   head-angle pre-offset and extra `MoveAndRotate` mouse subtraction, avoiding double subtraction.
+   With an older mod, or if a Harmony target is missing, the postfixes fail open and the mod keeps
+   its previous fallback.
 
 For `OnlyWhenMapsVisible` (and for Escape detection) the plugin reads live mod state through
 reflection, without a compile-time dependency on the mods:
@@ -217,18 +250,27 @@ reflection, without a compile-time dependency on the mods:
 - TacMap: session component `HoloMap.HoloMapSession` (`_largeMapOpen`, `_hudLargeMapCovering`), with
   fallbacks to `NativeMapCameraActive` and the hidden helper camera
   `TacMap_Native_Overhead_Camera_Helper`.
-- Escape window state: live `MiniMap.MiniMap → UniverseMap.IsActive` when readable, otherwise the
-  mod-message channel `85624360121` (`MiniMapTacticalState`, payload `bool mapOpen`); plus Rich HUD
-  Master (`RichHudTerminal`, `RebindDialog`) and Text HUD API (`UIFun.ModUI` → `FontTexture`) state.
+- Escape window state / map input: live `MiniMap.MiniMap → UniverseMap.IsActive` when readable,
+  otherwise mod-message channel `85624360121` (`MiniMapTacticalState`, payload `bool mapOpen`); plus
+  Rich HUD Master (`RichHudTerminal`, `RebindDialog`) and Text HUD API (`UIFun.ModUI` → `FontTexture`)
+  state.
+- `Show vanilla GPS markers`: mod-message channel `85624360122` (payload `bool showVanillaGps`) with
+  a live reflection fallback on `MiniMap.MiniMap.SaveDataBasic.ShowVanillaGps`. `IsShowVanillaGps`
+  polls `GetState` at most every 200 ms and caches one result value (`_lastValue`), so the channel
+  and reflection sources cannot disagree between polls.
+- Mouse camera lock handshake: channel `85624360124` (mod ready) and `85624360123` (plugin status).
 
-On dispose the plugin unsubscribes from the mod-message channel and removes only its own Harmony
-patches (`UnpatchAll(_harmony.Id)`), leaving other plugins' patches untouched.
+On dispose the plugin unsubscribes from both mod-message channels (`85624360121` MiniMap state and
+`85624360122` ShowVanillaGps), unsubscribes from the mouse-lock handshake channel (`85624360124`,
+sending a final inactive status on `85624360123`), resets the mouse-lock state and removes only its
+own Harmony patches (`UnpatchAll(_harmony.Id)`), leaving other plugins' patches untouched.
 
 ## Diagnostics
 
 Search the game log for `[MinimapGpsHide]`. On startup the plugin logs which Harmony patches were
-installed, whether the mod-message channel subscription succeeded, and the effective `hideMode` and
-`savedSignalDisplayMode`. While playing it logs mod HUD window state transitions (MiniMap
+installed (AddGPS, ChangeSignalMode, HandleUnhandledInput, 7 zoom prefixes, 2 mouse-rotation
+postfixes), whether the mod-message channel subscriptions (85624360121/85624360122/85624360124)
+succeeded, and the effective `hideMode` and `savedSignalDisplayMode`. While playing it logs mod HUD window state transitions (MiniMap
 `UniverseMap`, Rich HUD Master, Text HUD API), Escape suppression, and H mode save/restore events.
 Errors are throttled and never break the game.
 
@@ -256,9 +298,12 @@ Pulsar's `0Harmony.dll`.
 Verified on 2026-12-16 (Linux, Mono csc 3.9, SE 1.211.19, Pulsar 2.4.3): the build succeeds, the
 sources compile cleanly against both the installed client assemblies and the Space Engineers
 dedicated-server assembly reference set used by PluginHub, and the plugin was loaded in-game on
-native Linux Pulsar 2.4.3 Interim (CoreCLR): the log shows all three Harmony patches installed,
-the MiniMap state channel subscribed, the saved H mode restored and Escape suppression working.
-In-game play-testing on other setups is still recommended before relying on it on a live server.
+native Linux Pulsar 2.4.3 Interim (CoreCLR): the log shows all Harmony patches installed,
+the MiniMap state/ShowVanillaGps/mouse-lock channels subscribed, the saved H mode restored and Escape
+suppression working. Offline `./test.sh` (v1.7.1) covers GpsFilter, H signal mode persistence, Escape
+and window reflection, TacMap, Harmony targets/signatures, mouse-part math, mouse-lock handshake and
+the ShowVanillaGps cache. In-game play-testing on other setups is still recommended before relying on
+it on a live server.
 
 ## Publishing
 
