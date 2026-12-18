@@ -11,5 +11,8 @@ tests/TestRunner.exe
 tests/TestRunner.exe.mdb
 tests/*.pdb
 
+# Mono crash dumps
+mono_crash*.json
+
 # Local PluginHub fork checkout / scratch
 pluginhub/PluginHub/

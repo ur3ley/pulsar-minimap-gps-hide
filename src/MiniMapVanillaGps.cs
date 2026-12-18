@@ -23,6 +23,7 @@ namespace MinimapGpsHide
 
         private static readonly Action<object> MessageHandler = OnMiniMapVanillaGpsState;
         private static volatile bool _showFromBus;
+        private static object _busSession;
         // Single cached state (v1.7.1): the result of the last GetState poll, returned
         // between polls and never mixed with a stale reflection/channel value.
         private static volatile bool _lastValue;
@@ -64,6 +65,18 @@ namespace MinimapGpsHide
             catch
             {
             }
+            _showFromBus = false;
+            _busSession = null;
+            _lastValue = false;
+            _lastSession = null;
+            _component = null;
+            _lastComponentSearchTick = int.MinValue / 2;
+            _lastStatePollTick = int.MinValue / 2;
+            _hasLoggedState = false;
+            _lastLoggedShow = false;
+            _lastLoggedSource = "";
+            _lastError = null;
+            _lastErrorTick = int.MinValue / 2;
         }
 
         private static void OnMiniMapVanillaGpsState(object payload)
@@ -75,6 +88,7 @@ namespace MinimapGpsHide
                 bool show = (bool)payload;
                 bool changed = show != _showFromBus;
                 _showFromBus = show;
+                _busSession = MySession.Static;
                 if (changed)
                 {
                     MinimapVisibility.Log(
@@ -112,17 +126,29 @@ namespace MinimapGpsHide
                     _lastSession = null;
                     _component = null;
                     _lastValue = false;
+                    _showFromBus = false;
+                    _busSession = null;
+                    _lastComponentSearchTick = int.MinValue / 2;
+                    _lastStatePollTick = int.MinValue / 2;
+                    _hasLoggedState = false;
                     return false;
                 }
                 if (!ReferenceEquals(session, _lastSession))
                 {
+                    // Preserve a bus value received in this same session (the mod may send its
+                    // initial state before the plugin's first poll); drop values from old sessions.
+                    bool keepBus = _busSession != null && ReferenceEquals(_busSession, session);
                     _lastSession = session;
                     _component = null;
                     _lastComponentSearchTick = int.MinValue / 2;
                     _lastStatePollTick = int.MinValue / 2;
-                    _showFromBus = false;
                     _lastValue = false;
                     _hasLoggedState = false;
+                    if (!keepBus)
+                    {
+                        _showFromBus = false;
+                        _busSession = null;
+                    }
                 }
                 int now = Environment.TickCount;
                 if (unchecked(now - _lastStatePollTick) < StatePollIntervalMs)

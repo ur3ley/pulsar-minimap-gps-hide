@@ -31,17 +31,42 @@ namespace MinimapGpsHide
         private const string TextHudFontTypeName = "UIFun.FontTexture";
 
         private const int PollIntervalMs = 200;
+        private const int TypeSearchIntervalMs = 2000;
+        private const int ComponentSearchIntervalMs = 2000;
         private const int ErrorThrottleMs = 10000;
+        private const int NeverTick = int.MinValue / 2;
 
         private static object _lastSession;
-        private static int _lastPollTick = int.MinValue / 2;
+        private static int _lastPollTick = NeverTick;
         private static bool _hasLogged;
         private static string _lastLoggedReason;
         private static Type _richTerminalType;
         private static Type _richRebindType;
         private static Type _textHudFontType;
+        private static bool _richTerminalTypeSearched;
+        private static bool _richRebindTypeSearched;
+        private static bool _textHudFontTypeSearched;
+        private static bool _textHudComponentSearched;
+        private static int _lastRichTerminalTypeSearchTick = NeverTick;
+        private static int _lastRichRebindTypeSearchTick = NeverTick;
+        private static int _lastTextHudFontTypeSearchTick = NeverTick;
+        private static object _textHudComponent;
+        private static int _lastTextHudComponentSearchTick = NeverTick;
+        private static Type _richTerminalMemberType;
+        private static FieldInfo _richTerminalInstanceField;
+        private static PropertyInfo _richTerminalOpenProperty;
+        private static Type _richRebindMemberType;
+        private static PropertyInfo _richRebindOpenProperty;
+        private static Type _textHudComponentMemberType;
+        private static MemberInfo _textHudFontUiMember;
+        private static Type _textHudFontMemberType;
+        private static FieldInfo _textHudFontInstanceField;
+        private static Type _textHudStateType;
+        private static MemberInfo _textHudPlayerMember;
+        private static MemberInfo _textHudAdminMember;
+        private static MemberInfo _textHudDialogMember;
         private static string _lastError;
-        private static int _lastErrorTick = int.MinValue / 2;
+        private static int _lastErrorTick = NeverTick;
 
         public struct OpenState
         {
@@ -86,7 +111,29 @@ namespace MinimapGpsHide
             _richTerminalType = null;
             _richRebindType = null;
             _textHudFontType = null;
-            _lastPollTick = int.MinValue / 2;
+            _richTerminalTypeSearched = false;
+            _richRebindTypeSearched = false;
+            _textHudFontTypeSearched = false;
+            _textHudComponentSearched = false;
+            _lastRichTerminalTypeSearchTick = NeverTick;
+            _lastRichRebindTypeSearchTick = NeverTick;
+            _lastTextHudFontTypeSearchTick = NeverTick;
+            _textHudComponent = null;
+            _lastTextHudComponentSearchTick = NeverTick;
+            _richTerminalMemberType = null;
+            _richTerminalInstanceField = null;
+            _richTerminalOpenProperty = null;
+            _richRebindMemberType = null;
+            _richRebindOpenProperty = null;
+            _textHudComponentMemberType = null;
+            _textHudFontUiMember = null;
+            _textHudFontMemberType = null;
+            _textHudFontInstanceField = null;
+            _textHudStateType = null;
+            _textHudPlayerMember = null;
+            _textHudAdminMember = null;
+            _textHudDialogMember = null;
+            _lastPollTick = NeverTick;
             _hasLogged = false;
             _lastLoggedReason = null;
         }
@@ -113,6 +160,7 @@ namespace MinimapGpsHide
             if (session == null)
                 return false;
 
+            int now = Environment.TickCount;
             OpenState state = new OpenState();
             try
             {
@@ -123,14 +171,14 @@ namespace MinimapGpsHide
             }
             try
             {
-                ReadRichHudState(out state.RichHudTerminal, out state.RichHudRebindDialog);
+                ReadRichHudState(now, out state.RichHudTerminal, out state.RichHudRebindDialog);
             }
             catch
             {
             }
             try
             {
-                ReadTextHudState(session, out state.TextHudPlayerMenu, out state.TextHudAdminMenu, out state.TextHudDialog);
+                ReadTextHudState(session, now, out state.TextHudPlayerMenu, out state.TextHudAdminMenu, out state.TextHudDialog);
             }
             catch
             {
@@ -177,70 +225,159 @@ namespace MinimapGpsHide
             return BuildReason(state);
         }
 
-        private static void ReadRichHudState(out bool terminalOpen, out bool rebindOpen)
+        /// <summary>
+        /// Finds/refreshes a script-mod type at most once per TypeSearchIntervalMs.
+        /// Returns true when the cached type changed (including found/cleared).
+        /// </summary>
+        private static bool RefreshTypeIfDue(ref Type current, ref bool searched, ref int lastSearchTick,
+            string typeName, int now, string label)
+        {
+            if (searched && unchecked(now - lastSearchTick) < TypeSearchIntervalMs)
+                return false;
+            searched = true;
+            lastSearchTick = now;
+            Type found = FindLoadedType(typeName);
+            if (ReferenceEquals(found, current))
+                return false;
+            current = found;
+            if (found != null)
+                MinimapVisibility.Log("Found " + label + " type: " + found.FullName);
+            return true;
+        }
+
+        private static bool ReadRichTerminalState(Type terminalType, out bool confirmed)
+        {
+            confirmed = false;
+            if (terminalType == null)
+                return false;
+            if (!ReferenceEquals(_richTerminalMemberType, terminalType))
+            {
+                _richTerminalMemberType = terminalType;
+                _richTerminalInstanceField = FindField(terminalType, "_instance");
+                _richTerminalOpenProperty = terminalType.GetProperty(
+                    "Open",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+                );
+            }
+
+            object instance = null;
+            try
+            {
+                if (_richTerminalInstanceField != null)
+                    instance = _richTerminalInstanceField.GetValue(null);
+            }
+            catch
+            {
+            }
+
+            bool open = false;
+            if (instance != null)
+            {
+                bool success;
+                ReadRichHudTerminalInstance(instance, out success, out open);
+                if (success)
+                {
+                    confirmed = true;
+                    return open;
+                }
+                open = false;
+            }
+
+            // Fallback to the public static Open property when no instance is available
+            // or the instance layout could not be read.
+            try
+            {
+                if (_richTerminalOpenProperty != null)
+                {
+                    object value = _richTerminalOpenProperty.GetValue(null, null);
+                    if (value is bool)
+                        open = (bool)value;
+                }
+            }
+            catch
+            {
+            }
+            return open;
+        }
+
+        private static bool ReadRichRebindState(Type rebindType, out bool confirmed)
+        {
+            confirmed = false;
+            if (rebindType == null)
+                return false;
+            if (!ReferenceEquals(_richRebindMemberType, rebindType))
+            {
+                _richRebindMemberType = rebindType;
+                _richRebindOpenProperty = rebindType.GetProperty(
+                    "Open",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+                );
+            }
+            try
+            {
+                if (_richRebindOpenProperty != null)
+                {
+                    object value = _richRebindOpenProperty.GetValue(null, null);
+                    if (value is bool)
+                    {
+                        bool open = (bool)value;
+                        confirmed = open;
+                        return open;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        private static void ReadRichHudState(int now, out bool terminalOpen, out bool rebindOpen)
         {
             terminalOpen = false;
             rebindOpen = false;
 
-            if (_richTerminalType == null)
-                _richTerminalType = FindLoadedType(RichHudTerminalTypeName);
-            Type terminalType = _richTerminalType;
-            if (terminalType != null)
+            bool terminalConfirmed = false;
+            if (_richTerminalType != null)
             {
-                object instance = null;
-                try
+                bool confirmed;
+                terminalOpen = ReadRichTerminalState(_richTerminalType, out confirmed);
+                terminalConfirmed = confirmed;
+            }
+            if (!terminalConfirmed
+                && RefreshTypeIfDue(ref _richTerminalType, ref _richTerminalTypeSearched,
+                    ref _lastRichTerminalTypeSearchTick, RichHudTerminalTypeName, now, "RichHudTerminal"))
+            {
+                if (_richTerminalType != null)
                 {
-                    FieldInfo instField = FindField(terminalType, "_instance");
-                    if (instField != null)
-                        instance = instField.GetValue(null);
+                    bool confirmed;
+                    terminalOpen = ReadRichTerminalState(_richTerminalType, out confirmed);
                 }
-                catch
+                else
                 {
-                }
-
-                if (instance != null)
-                {
-                    bool success;
-                    bool open;
-                    ReadRichHudTerminalInstance(instance, out success, out open);
-                    if (success)
-                        terminalOpen = open;
-                    else
-                    {
-                        try
-                        {
-                            PropertyInfo openProp = terminalType.GetProperty("Open", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                            if (openProp != null)
-                            {
-                                object value = openProp.GetValue(null, null);
-                                if (value is bool)
-                                    terminalOpen = (bool)value;
-                            }
-                        }
-                        catch
-                        {
-                        }
-                    }
+                    terminalOpen = false;
                 }
             }
 
-            if (_richRebindType == null)
-                _richRebindType = FindLoadedType(RichHudRebindTypeName);
-            Type rebindType = _richRebindType;
-            if (rebindType != null)
+            bool rebindConfirmed = false;
+            if (_richRebindType != null)
             {
-                try
+                bool confirmed;
+                rebindOpen = ReadRichRebindState(_richRebindType, out confirmed);
+                rebindConfirmed = confirmed;
+            }
+            if (!rebindConfirmed
+                && RefreshTypeIfDue(ref _richRebindType, ref _richRebindTypeSearched,
+                    ref _lastRichRebindTypeSearchTick, RichHudRebindTypeName, now, "RichHudRebindDialog"))
+            {
+                if (_richRebindType != null)
                 {
-                    PropertyInfo openProp = rebindType.GetProperty("Open", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                    if (openProp != null)
-                    {
-                        object value = openProp.GetValue(null, null);
-                        if (value is bool)
-                            rebindOpen = (bool)value;
-                    }
+                    bool confirmed;
+                    rebindOpen = ReadRichRebindState(_richRebindType, out confirmed);
                 }
-                catch
+                else
                 {
+                    rebindOpen = false;
                 }
             }
         }
@@ -269,18 +406,35 @@ namespace MinimapGpsHide
             }
         }
 
-        private static void ReadTextHudState(object session, out bool playerMenu, out bool adminMenu, out bool dialog)
+        private static void ReadTextHudState(object session, int now, out bool playerMenu, out bool adminMenu, out bool dialog)
         {
             playerMenu = false;
             adminMenu = false;
             dialog = false;
 
             object fontTexture = null;
+            object modUi = null;
             try
             {
-                object modUi = FindSessionComponent(session, TextHudComponentTypeName, null);
+                modUi = _textHudComponent;
+                if (modUi == null
+                    && (!_textHudComponentSearched || unchecked(now - _lastTextHudComponentSearchTick) >= ComponentSearchIntervalMs))
+                {
+                    _textHudComponentSearched = true;
+                    _lastTextHudComponentSearchTick = now;
+                    _textHudComponent = FindSessionComponent(session, TextHudComponentTypeName, null);
+                    modUi = _textHudComponent;
+                }
                 if (modUi != null)
-                    fontTexture = GetMemberValue(modUi.GetType(), modUi, "FontUI");
+                {
+                    Type modUiType = modUi.GetType();
+                    if (!ReferenceEquals(_textHudComponentMemberType, modUiType))
+                    {
+                        _textHudComponentMemberType = modUiType;
+                        _textHudFontUiMember = ResolveReadableMember(modUiType, "FontUI");
+                    }
+                    fontTexture = ReadMember(_textHudFontUiMember, modUi);
+                }
             }
             catch
             {
@@ -288,16 +442,36 @@ namespace MinimapGpsHide
 
             if (fontTexture == null)
             {
-                if (_textHudFontType == null)
-                    _textHudFontType = FindLoadedType(TextHudFontTypeName);
-                Type fontType = _textHudFontType;
-                if (fontType != null)
+                // Prefer the FontTexture type from the live UIFun.ModUI component's assembly:
+                // script assemblies are rebuilt every session and older ones stay loaded.
+                Type fontType = null;
+                if (modUi != null)
                 {
                     try
                     {
-                        FieldInfo instField = FindField(fontType, "instance");
-                        if (instField != null)
-                            fontTexture = instField.GetValue(null);
+                        fontType = modUi.GetType().Assembly.GetType(TextHudFontTypeName, false);
+                    }
+                    catch
+                    {
+                    }
+                }
+                if (fontType == null)
+                {
+                    RefreshTypeIfDue(ref _textHudFontType, ref _textHudFontTypeSearched,
+                        ref _lastTextHudFontTypeSearchTick, TextHudFontTypeName, now, "TextHUD FontTexture");
+                    fontType = _textHudFontType;
+                }
+                if (fontType != null)
+                {
+                    if (!ReferenceEquals(_textHudFontMemberType, fontType))
+                    {
+                        _textHudFontMemberType = fontType;
+                        _textHudFontInstanceField = FindField(fontType, "instance");
+                    }
+                    try
+                    {
+                        if (_textHudFontInstanceField != null)
+                            fontTexture = _textHudFontInstanceField.GetValue(null);
                     }
                     catch
                     {
@@ -329,18 +503,24 @@ namespace MinimapGpsHide
                 if (fontTexture == null)
                     return;
                 Type type = fontTexture.GetType();
-                object player = GetMemberValue(type, fontTexture, "PlayerMenuActive");
-                object admin = GetMemberValue(type, fontTexture, "AdminMenuActive");
+                if (!ReferenceEquals(_textHudStateType, type))
+                {
+                    _textHudStateType = type;
+                    _textHudPlayerMember = ResolveReadableMember(type, "PlayerMenuActive");
+                    _textHudAdminMember = ResolveReadableMember(type, "AdminMenuActive");
+                    _textHudDialogMember = ResolveReadableMember(type, "ActiveDialog");
+                }
+                object player = ReadMember(_textHudPlayerMember, fontTexture);
+                object admin = ReadMember(_textHudAdminMember, fontTexture);
                 if (player is bool || admin is bool)
                 {
                     playerMenu = player is bool && (bool)player;
                     adminMenu = admin is bool && (bool)admin;
                     success = true;
                 }
-                FieldInfo dialogField = FindField(type, "ActiveDialog");
-                if (dialogField != null)
+                if (_textHudDialogMember != null)
                 {
-                    dialog = dialogField.GetValue(null) != null;
+                    dialog = ReadMember(_textHudDialogMember, fontTexture) != null;
                     success = true;
                 }
             }
@@ -348,6 +528,43 @@ namespace MinimapGpsHide
             {
                 success = false;
             }
+        }
+
+        private static MemberInfo ResolveReadableMember(Type type, string name)
+        {
+            if (type == null)
+                return null;
+            FieldInfo field = FindField(type, name);
+            if (field != null)
+                return field;
+            PropertyInfo prop = FindProperty(type, name);
+            if (prop != null && prop.CanRead && prop.GetIndexParameters().Length == 0)
+                return prop;
+            return null;
+        }
+
+        private static object ReadMember(MemberInfo member, object instance)
+        {
+            if (member == null)
+                return null;
+            try
+            {
+                FieldInfo field = member as FieldInfo;
+                if (field != null)
+                    return field.IsStatic ? field.GetValue(null) : field.GetValue(instance);
+                PropertyInfo prop = member as PropertyInfo;
+                if (prop != null && prop.CanRead && prop.GetIndexParameters().Length == 0)
+                {
+                    MethodInfo getter = prop.GetGetMethod(true);
+                    if (getter != null && getter.IsStatic)
+                        return prop.GetValue(null, null);
+                    return prop.GetValue(instance, null);
+                }
+            }
+            catch
+            {
+            }
+            return null;
         }
 
         public static void LogSuppression(string reason, bool escapeNewPress, bool mainMenuNewPress)

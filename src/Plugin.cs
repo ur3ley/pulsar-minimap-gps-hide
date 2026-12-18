@@ -28,6 +28,7 @@ namespace MinimapGpsHide
         private bool _subscribedEscapeChannel;
         private bool _subscribedVanillaGpsChannel;
         private bool _subscribedMouseLockChannel;
+        private bool _subscribedJumpDriveChannel;
 
         public void Init(object gameInstance)
         {
@@ -42,85 +43,30 @@ namespace MinimapGpsHide
                 {
                 }
                 PluginConfig.Load(pluginDir);
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("ERROR in Init (config): " + e.Message);
+            }
 
+            try
+            {
                 _harmony = new Harmony(Name);
+            }
+            catch (Exception e)
+            {
+                _harmony = null;
+                MinimapVisibility.Log("ERROR in Init (Harmony): " + e.Message);
+            }
 
-                // Patch 1: suppress vanilla ordinary GPS markers.
-                MethodInfo addGpsTarget = AccessTools.Method("Sandbox.Game.GUI.HudViewers.MyHudMarkerRender:AddGPS");
-                if (addGpsTarget == null)
-                {
-                    MinimapVisibility.Log("ERROR: target Sandbox.Game.GUI.HudViewers.MyHudMarkerRender.AddGPS not found; GPS hiding inactive");
-                }
-                else
-                {
-                    ParameterInfo[] parameters = addGpsTarget.GetParameters();
-                    if (parameters.Length != 1)
-                    {
-                        MinimapVisibility.Log("ERROR: unexpected AddGPS signature: " + addGpsTarget + "; GPS hiding inactive");
-                    }
-                    else
-                    {
-                        MethodInfo prefixMethod = AccessTools.Method(typeof(Plugin), nameof(AddGpsPrefix));
-                        if (prefixMethod != null)
-                        {
-                            _harmony.Patch(addGpsTarget, prefix: new HarmonyMethod(prefixMethod));
-                            _patched = true;
-                            MinimapVisibility.Log(
-                                "Harmony prefix installed on "
-                                + addGpsTarget.DeclaringType.FullName
-                                + "."
-                                + addGpsTarget.Name
-                                + "("
-                                + parameters[0].ParameterType.FullName
-                                + ")"
-                            );
-                        }
-                    }
-                }
+            PatchAddGps();
+            PatchChangeSignalMode();
+            PatchHandleUnhandledInput();
 
-                // Patch 2: save vanilla H signal mode immediately when ChangeSignalMode runs.
-                MethodInfo changeSignalTarget = AccessTools.Method("Sandbox.Game.GUI.HudViewers.MyHudMarkerRender:ChangeSignalMode");
-                if (changeSignalTarget == null)
-                {
-                    MinimapVisibility.Log("WARN: MyHudMarkerRender.ChangeSignalMode not found; H mode will be tracked by polling only");
-                }
-                else
-                {
-                    MethodInfo postfixMethod = AccessTools.Method(typeof(Plugin), nameof(ChangeSignalModePostfix));
-                    if (postfixMethod != null)
-                    {
-                        _harmony.Patch(changeSignalTarget, postfix: new HarmonyMethod(postfixMethod));
-                        MinimapVisibility.Log("Harmony postfix installed on " + changeSignalTarget.DeclaringType.FullName + "." + changeSignalTarget.Name + "()");
-                    }
-                }
-
-                // Patch 3: when MiniMap fork's UniverseMap is open, suppress vanilla Escape -> main menu
-                // for that frame; the mod still receives raw Escape and closes the map itself.
-                MethodInfo unhandledInputTarget = AccessTools.Method("Sandbox.Game.Gui.MyGuiScreenGamePlay:HandleUnhandledInput");
-                if (unhandledInputTarget == null)
-                {
-                    MinimapVisibility.Log("WARN: MyGuiScreenGamePlay.HandleUnhandledInput not found; Escape suppression inactive");
-                }
-                else
-                {
-                    ParameterInfo[] inputParams = unhandledInputTarget.GetParameters();
-                    if (inputParams.Length != 1 || inputParams[0].ParameterType != typeof(bool))
-                    {
-                        MinimapVisibility.Log("WARN: unexpected HandleUnhandledInput signature: " + unhandledInputTarget + "; Escape suppression inactive");
-                    }
-                    else
-                    {
-                        MethodInfo escapePrefix = AccessTools.Method(typeof(Plugin), nameof(HandleUnhandledInputPrefix));
-                        if (escapePrefix != null)
-                        {
-                            _harmony.Patch(unhandledInputTarget, prefix: new HarmonyMethod(escapePrefix));
-                            MinimapVisibility.Log("Harmony prefix installed on " + unhandledInputTarget.DeclaringType.FullName + "." + unhandledInputTarget.Name + "(bool)");
-                        }
-                    }
-                }
-
-                // Patch 4: suppress game camera/turret/searchlight/third-person wheel zoom while
-                // the MiniMap fork's global map is open (raw wheel paths bypass input controls).
+            // Patch 4: suppress game camera/turret/searchlight/third-person wheel zoom while
+            // the MiniMap fork's global map is open (raw wheel paths bypass input controls).
+            try
+            {
                 PatchNoWheelZoom("Sandbox.Game.Entities.MyCameraBlock", "ChangeZoom", new Type[] { typeof(int) });
                 PatchNoWheelZoom("Sandbox.Game.Entities.MyCameraBlock", "ChangeZoomPrecise", new Type[] { typeof(float) });
                 PatchNoWheelZoom("Sandbox.Game.Weapons.MyLargeTurretBase", "ChangeZoom", new Type[] { typeof(int) });
@@ -128,50 +74,196 @@ namespace MinimapGpsHide
                 PatchNoWheelZoom("SpaceEngineers.Game.Entities.Blocks.MySearchlight", "ChangeZoom", new Type[] { typeof(int) });
                 PatchNoWheelZoom("SpaceEngineers.Game.Entities.Blocks.MySearchlight", "ChangeZoomPrecise", new Type[] { typeof(float) });
                 PatchNoWheelZoom("Sandbox.Engine.Utils.MyThirdPersonSpectator", "UpdateZoom", Type.EmptyTypes);
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("ERROR: zoom patches failed: " + e.Message);
+            }
 
-                // Patch 5 (v1.7): universal mouse camera/head/orbit/turret rotation suppression
-                // while the MiniMap fork's global map is open, coordinated with fork v1.5.66+.
-                if (MouseCameraLock.Install(_harmony))
-                {
-                    _subscribedMouseLockChannel = MouseCameraLock.Subscribe();
-                    if (!_subscribedMouseLockChannel)
-                    {
-                        MinimapVisibility.Log("WARN: mouse camera lock patched but handshake channel subscription failed; mod fallback stays active");
-                    }
-                }
-                else
-                {
-                    MinimapVisibility.Log("WARN: universal mouse camera lock not installed; mod fallback stays active");
-                }
+            // Patch 5 (v1.7): universal mouse camera/head/orbit/turret rotation suppression
+            // while the MiniMap fork's global map is open, coordinated with fork v1.5.66+.
+            InitMouseCameraLock();
 
-                // Subscribe to MiniMapTacticalState mod message channel (fork v1.5.17+).
+            // Subscribe to MiniMapTacticalState mod message channel (fork v1.5.17+).
+            try
+            {
                 _subscribedEscapeChannel = MiniMapEscape.Subscribe();
-                MinimapVisibility.Log(
-                    _subscribedEscapeChannel
-                        ? "Subscribed to MiniMap UniverseMap state channel " + MiniMapEscape.UniverseMapStateChannel
-                        : "WARN: failed to subscribe to MiniMap UniverseMap state channel; using reflection fallback"
-                );
+            }
+            catch (Exception e)
+            {
+                _subscribedEscapeChannel = false;
+                MinimapVisibility.Log("ERROR: MiniMap UniverseMap channel subscribe failed: " + e.Message);
+            }
+            MinimapVisibility.Log(
+                _subscribedEscapeChannel
+                    ? "Subscribed to MiniMap UniverseMap state channel " + MiniMapEscape.UniverseMapStateChannel
+                    : "WARN: failed to subscribe to MiniMap UniverseMap state channel; using reflection fallback"
+            );
 
-                // Subscribe to MiniMap ShowVanillaGps channel (fork v1.5.59+).
+            // Subscribe to MiniMap ShowVanillaGps channel (fork v1.5.59+).
+            try
+            {
                 _subscribedVanillaGpsChannel = MiniMapVanillaGps.Subscribe();
-                MinimapVisibility.Log(
-                    _subscribedVanillaGpsChannel
-                        ? "Subscribed to MiniMap ShowVanillaGps channel " + MiniMapVanillaGps.ShowVanillaGpsChannel
-                        : "WARN: failed to subscribe to MiniMap ShowVanillaGps channel; using reflection fallback"
-                );
+            }
+            catch (Exception e)
+            {
+                _subscribedVanillaGpsChannel = false;
+                MinimapVisibility.Log("ERROR: MiniMap ShowVanillaGps channel subscribe failed: " + e.Message);
+            }
+            MinimapVisibility.Log(
+                _subscribedVanillaGpsChannel
+                    ? "Subscribed to MiniMap ShowVanillaGps channel " + MiniMapVanillaGps.ShowVanillaGpsChannel
+                    : "WARN: failed to subscribe to MiniMap ShowVanillaGps channel; using reflection fallback"
+            );
 
+            // Subscribe to MiniMap Jump Drive target channel (fork v1.5.69+).
+            try
+            {
+                _subscribedJumpDriveChannel = JumpDriveTarget.Subscribe();
+            }
+            catch (Exception e)
+            {
+                _subscribedJumpDriveChannel = false;
+                MinimapVisibility.Log("ERROR: MiniMap Jump Drive target channel subscribe failed: " + e.Message);
+            }
+            if (!_subscribedJumpDriveChannel)
+                MinimapVisibility.Log("WARN: failed to subscribe to MiniMap Jump Drive target channel " + JumpDriveTarget.RequestChannel);
+
+            MinimapVisibility.Log(
+                "Initialized; hideMode="
+                + GpsFilter.Mode
+                + "; savedSignalDisplayMode="
+                + (SignalModePersistence.SavedMode >= 0
+                    ? SignalModePersistence.ModeName(SignalModePersistence.SavedMode) + " (" + SignalModePersistence.SavedMode + ")"
+                    : "unset")
+            );
+        }
+
+        private void PatchAddGps()
+        {
+            try
+            {
+                if (_harmony == null)
+                    return;
+                // Patch 1: suppress vanilla ordinary GPS markers.
+                MethodInfo addGpsTarget = AccessTools.Method("Sandbox.Game.GUI.HudViewers.MyHudMarkerRender:AddGPS");
+                if (addGpsTarget == null)
+                {
+                    MinimapVisibility.Log("ERROR: target Sandbox.Game.GUI.HudViewers.MyHudMarkerRender.AddGPS not found; GPS hiding inactive");
+                    return;
+                }
+                ParameterInfo[] parameters = addGpsTarget.GetParameters();
+                if (parameters.Length != 1)
+                {
+                    MinimapVisibility.Log("ERROR: unexpected AddGPS signature: " + addGpsTarget + "; GPS hiding inactive");
+                    return;
+                }
+                MethodInfo prefixMethod = AccessTools.Method(typeof(Plugin), nameof(AddGpsPrefix));
+                if (prefixMethod == null)
+                    return;
+                _harmony.Patch(addGpsTarget, prefix: new HarmonyMethod(prefixMethod));
+                _patched = true;
                 MinimapVisibility.Log(
-                    "Initialized; hideMode="
-                    + GpsFilter.Mode
-                    + "; savedSignalDisplayMode="
-                    + (SignalModePersistence.SavedMode >= 0
-                        ? SignalModePersistence.ModeName(SignalModePersistence.SavedMode) + " (" + SignalModePersistence.SavedMode + ")"
-                        : "unset")
+                    "Harmony prefix installed on "
+                    + addGpsTarget.DeclaringType.FullName
+                    + "."
+                    + addGpsTarget.Name
+                    + "("
+                    + parameters[0].ParameterType.FullName
+                    + ")"
                 );
             }
             catch (Exception e)
             {
-                MinimapVisibility.Log("ERROR in Init: " + e);
+                MinimapVisibility.Log("ERROR: AddGPS patch failed: " + e.Message);
+            }
+        }
+
+        private void PatchChangeSignalMode()
+        {
+            try
+            {
+                if (_harmony == null)
+                    return;
+                // Patch 2: save vanilla H signal mode immediately when ChangeSignalMode runs.
+                MethodInfo changeSignalTarget = AccessTools.Method("Sandbox.Game.GUI.HudViewers.MyHudMarkerRender:ChangeSignalMode");
+                if (changeSignalTarget == null)
+                {
+                    MinimapVisibility.Log("WARN: MyHudMarkerRender.ChangeSignalMode not found; H mode will be tracked by polling only");
+                    return;
+                }
+                MethodInfo postfixMethod = AccessTools.Method(typeof(Plugin), nameof(ChangeSignalModePostfix));
+                if (postfixMethod == null)
+                    return;
+                _harmony.Patch(changeSignalTarget, postfix: new HarmonyMethod(postfixMethod));
+                MinimapVisibility.Log("Harmony postfix installed on " + changeSignalTarget.DeclaringType.FullName + "." + changeSignalTarget.Name + "()");
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("ERROR: ChangeSignalMode patch failed: " + e.Message);
+            }
+        }
+
+        private void PatchHandleUnhandledInput()
+        {
+            try
+            {
+                if (_harmony == null)
+                    return;
+                // Patch 3: when MiniMap fork's UniverseMap is open, suppress vanilla Escape -> main menu
+                // for that frame; the mod still receives raw Escape and closes the map itself.
+                MethodInfo unhandledInputTarget = AccessTools.Method("Sandbox.Game.Gui.MyGuiScreenGamePlay:HandleUnhandledInput");
+                if (unhandledInputTarget == null)
+                {
+                    MinimapVisibility.Log("WARN: MyGuiScreenGamePlay.HandleUnhandledInput not found; Escape suppression inactive");
+                    return;
+                }
+                ParameterInfo[] inputParams = unhandledInputTarget.GetParameters();
+                if (inputParams.Length != 1 || inputParams[0].ParameterType != typeof(bool))
+                {
+                    MinimapVisibility.Log("WARN: unexpected HandleUnhandledInput signature: " + unhandledInputTarget + "; Escape suppression inactive");
+                    return;
+                }
+                MethodInfo escapePrefix = AccessTools.Method(typeof(Plugin), nameof(HandleUnhandledInputPrefix));
+                if (escapePrefix == null)
+                    return;
+                _harmony.Patch(unhandledInputTarget, prefix: new HarmonyMethod(escapePrefix));
+                MinimapVisibility.Log("Harmony prefix installed on " + unhandledInputTarget.DeclaringType.FullName + "." + unhandledInputTarget.Name + "(bool)");
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("ERROR: HandleUnhandledInput patch failed: " + e.Message);
+            }
+        }
+
+        private void InitMouseCameraLock()
+        {
+            try
+            {
+                if (_harmony == null)
+                    return;
+                if (!MouseCameraLock.Install(_harmony))
+                {
+                    MinimapVisibility.Log("WARN: universal mouse camera lock not installed; mod fallback stays active");
+                    return;
+                }
+                try
+                {
+                    _subscribedMouseLockChannel = MouseCameraLock.Subscribe();
+                }
+                catch (Exception e)
+                {
+                    _subscribedMouseLockChannel = false;
+                    MinimapVisibility.Log("WARN: mouse camera lock handshake subscribe failed: " + e.Message);
+                }
+                if (!_subscribedMouseLockChannel)
+                {
+                    MinimapVisibility.Log("WARN: mouse camera lock patched but handshake channel subscription failed; mod fallback stays active");
+                }
+            }
+            catch (Exception e)
+            {
+                MinimapVisibility.Log("ERROR: mouse camera lock init failed: " + e.Message);
             }
         }
 
@@ -191,6 +283,11 @@ namespace MinimapGpsHide
             {
                 MiniMapVanillaGps.Unsubscribe();
                 _subscribedVanillaGpsChannel = false;
+            }
+            if (_subscribedJumpDriveChannel)
+            {
+                JumpDriveTarget.Unsubscribe();
+                _subscribedJumpDriveChannel = false;
             }
             if (_harmony != null)
             {
@@ -213,7 +310,9 @@ namespace MinimapGpsHide
             {
                 SignalModePersistence.Tick();
                 MiniMapEscape.Tick();
+                MouseCameraLock.Tick();
                 MiniMapVanillaGps.Tick();
+                JumpDriveTarget.Tick();
                 ModWindowState.Tick();
                 if (_patched && GpsFilter.Mode == GpsHideMode.OnlyWhenMapsVisible)
                 {
@@ -231,6 +330,8 @@ namespace MinimapGpsHide
         {
             try
             {
+                if (_harmony == null)
+                    return;
                 Type type = AccessTools.TypeByName(typeName);
                 if (type == null)
                 {

@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using Sandbox.Game.World;
 using Sandbox.ModAPI;
 using VRage.Input;
 using VRageMath;
@@ -41,6 +42,10 @@ namespace MinimapGpsHide
         private static volatile bool _modReady;
         private static bool _subscribed;
         private static bool _loggedActive;
+        private static object _lastSession;
+        private static object _readySession;
+        // Sentinel for ready=true received before MySession.Static exists.
+        private static readonly object PendingSession = new object();
 
         public static bool IsInstalled
         {
@@ -119,8 +124,8 @@ namespace MinimapGpsHide
                     return false;
                 utilities.RegisterMessageHandler(ModReadyChannel, ReadyHandler);
                 _subscribed = true;
-                if (_patchesInstalled)
-                    SendStatus(true);
+                // Report the actual effective state (not ready during Init until the mod says ready).
+                SendStatus(_modReady && _patchesInstalled);
                 return true;
             }
             catch (Exception e)
@@ -148,6 +153,55 @@ namespace MinimapGpsHide
             }
             _subscribed = false;
             _modReady = false;
+            _loggedActive = false;
+            _lastSession = null;
+            _readySession = null;
+            _patchesInstalled = false;
+        }
+
+        /// <summary>Called every frame from Plugin.Update; resets handshake state on session change.</summary>
+        public static void Tick()
+        {
+            try
+            {
+                ApplySession(MySession.Static);
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// Applies a session transition. Keeps mod-ready when the mod sent ready=true in this
+        /// same new session before the first plugin Tick (BeforeStart runs during MySession.Load),
+        /// otherwise resets handshake state and tells the mod so it re-enables its legacy fallback.
+        /// </summary>
+        internal static void ApplySession(object session)
+        {
+            if (ReferenceEquals(session, _lastSession))
+                return;
+            bool pendingReady = session != null && ReferenceEquals(_readySession, PendingSession);
+            bool keepReady = session != null
+                && _readySession != null
+                && (ReferenceEquals(_readySession, session) || pendingReady);
+            bool wasReady = _modReady;
+            bool wasActive = _loggedActive;
+            _lastSession = session;
+            _loggedActive = false;
+            if (keepReady)
+            {
+                if (pendingReady)
+                    _readySession = session;
+                if (wasActive)
+                    MinimapVisibility.Log("Session changed; mouse camera lock handshake kept for the current session");
+                return;
+            }
+            _modReady = false;
+            _readySession = null;
+            if (wasReady || wasActive)
+                MinimapVisibility.Log("Session changed, resetting mouse camera lock handshake state");
+            if (wasReady || _patchesInstalled)
+                SendStatus(false);
         }
 
         private static void SendStatus(bool active)
@@ -173,20 +227,26 @@ namespace MinimapGpsHide
                 bool ready = (bool)payload;
                 bool was = _modReady;
                 _modReady = ready;
+                _readySession = ready ? (MySession.Static ?? PendingSession) : null;
                 if (ready)
                 {
                     if (!was)
+                    {
                         MinimapVisibility.Log(
                             "MiniMap fork handshake: mod ready; universal mouse camera lock enabled (channels "
                             + PluginStatusChannel + "/" + ModReadyChannel + ")"
                         );
-                    if (_patchesInstalled)
-                        SendStatus(true);
+                        if (!_patchesInstalled)
+                            MinimapVisibility.Log("WARN: mod ready but mouse lock patches are not installed; reporting inactive status to mod");
+                    }
                 }
                 else if (was)
                 {
                     MinimapVisibility.Log("MiniMap fork handshake: mod no longer ready; mouse camera lock fallback");
                 }
+                // Always report the effective state so the mod enables its legacy compensation
+                // whenever the plugin cannot actually suppress mouse rotation (patches missing or mod not ready).
+                SendStatus(_modReady && _patchesInstalled);
             }
             catch (Exception e)
             {
@@ -198,7 +258,8 @@ namespace MinimapGpsHide
         {
             try
             {
-                bool active = ShouldSuppressInput(_patchesInstalled, _modReady, MiniMapEscape.IsUniverseMapOpen());
+                bool mapOpen = _patchesInstalled && _modReady && MiniMapEscape.IsUniverseMapOpen();
+                bool active = ShouldSuppressInput(_patchesInstalled, _modReady, mapOpen);
                 if (active != _loggedActive)
                 {
                     _loggedActive = active;

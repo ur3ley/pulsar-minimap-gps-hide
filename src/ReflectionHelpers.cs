@@ -80,6 +80,9 @@ namespace MinimapGpsHide
 
         /// <summary>
         /// Finds a Type by full name among currently loaded assemblies (mod script assemblies included).
+        /// Scans from newest to oldest: Space Engineers compiles mod scripts per session and old
+        /// script assemblies stay loaded in the AppDomain, so the last loaded assembly owns the
+        /// current session's script types.
         /// </summary>
         public static Type FindLoadedType(string fullName)
         {
@@ -88,7 +91,7 @@ namespace MinimapGpsHide
             try
             {
                 Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-                for (int i = 0; i < assemblies.Length; i++)
+                for (int i = assemblies.Length - 1; i >= 0; i--)
                 {
                     try
                     {

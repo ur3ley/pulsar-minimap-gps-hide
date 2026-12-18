@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using HarmonyLib;
 using Sandbox.Game.World;
 using Sandbox.ModAPI;
@@ -38,6 +39,7 @@ namespace MinimapGpsHide
         private static readonly Action<object> MessageHandler = OnMiniMapState;
 
         private static volatile bool _miniMapOpenFromBus;
+        private static object _busSession;
         private static object _lastSession;
         private static object _component;
         private static int _lastComponentSearchTick = int.MinValue / 2;
@@ -47,6 +49,11 @@ namespace MinimapGpsHide
         private static string _lastLoggedSource = "";
         private static string _lastError;
         private static int _lastErrorTick = int.MinValue / 2;
+        // Cached reflection members for ReadComponentState (reset on session change/unsubscribe).
+        private static Type _componentMemberType;
+        private static MemberInfo _universeMapMember;
+        private static Type _universeMapMemberType;
+        private static MemberInfo _isActiveMember;
 
         public static bool Subscribe()
         {
@@ -76,6 +83,21 @@ namespace MinimapGpsHide
             catch
             {
             }
+            _miniMapOpenFromBus = false;
+            _busSession = null;
+            _lastSession = null;
+            _component = null;
+            _lastComponentSearchTick = int.MinValue / 2;
+            _lastStatePollTick = int.MinValue / 2;
+            _hasLoggedState = false;
+            _lastLoggedOpen = false;
+            _lastLoggedSource = "";
+            _lastError = null;
+            _lastErrorTick = int.MinValue / 2;
+            _componentMemberType = null;
+            _universeMapMember = null;
+            _universeMapMemberType = null;
+            _isActiveMember = null;
         }
 
         public static void OnMiniMapState(object payload)
@@ -87,6 +109,7 @@ namespace MinimapGpsHide
                 bool open = (bool)payload;
                 bool changed = open != _miniMapOpenFromBus;
                 _miniMapOpenFromBus = open;
+                _busSession = MySession.Static;
                 if (changed)
                 {
                     MinimapVisibility.Log(
@@ -135,11 +158,25 @@ namespace MinimapGpsHide
             if (ReferenceEquals(session, _lastSession))
                 return;
             _lastSession = session;
-            _miniMapOpenFromBus = false;
+            // Keep the bus value only when it was received in this same session (a new mod
+            // instance may send its initial state before the plugin's first poll); drop it
+            // when it came from an older session or when the session was null.
+            bool keepBus = session != null
+                && _busSession != null
+                && ReferenceEquals(_busSession, session);
+            if (!keepBus)
+            {
+                _miniMapOpenFromBus = false;
+                _busSession = null;
+            }
             _component = null;
             _lastComponentSearchTick = int.MinValue / 2;
             _lastStatePollTick = int.MinValue / 2;
             _hasLoggedState = false;
+            _componentMemberType = null;
+            _universeMapMember = null;
+            _universeMapMemberType = null;
+            _isActiveMember = null;
             if (session != null)
                 MinimapVisibility.Log("Session changed, resetting MiniMap UniverseMap state cache");
         }
@@ -201,11 +238,22 @@ namespace MinimapGpsHide
                 if (component == null)
                     return;
                 Type compType = component.GetType();
-                object universeMap = GetMemberValue(compType, component, "UniverseMap");
-                if (universeMap == null)
+                if (!ReferenceEquals(_componentMemberType, compType))
+                {
+                    _componentMemberType = compType;
+                    _universeMapMember = ResolveReadableMember(compType, "UniverseMap");
+                }
+                object universeMap;
+                if (!TryReadMemberValue(_universeMapMember, component, out universeMap) || universeMap == null)
                     return;
-                object isActive = GetMemberValue(universeMap.GetType(), universeMap, "IsActive");
-                if (isActive is bool)
+                Type universeType = universeMap.GetType();
+                if (!ReferenceEquals(_universeMapMemberType, universeType))
+                {
+                    _universeMapMemberType = universeType;
+                    _isActiveMember = ResolveReadableMember(universeType, "IsActive");
+                }
+                object isActive;
+                if (TryReadMemberValue(_isActiveMember, universeMap, out isActive) && isActive is bool)
                 {
                     open = (bool)isActive;
                     success = true;
@@ -215,6 +263,49 @@ namespace MinimapGpsHide
             {
                 success = false;
             }
+        }
+
+        private static MemberInfo ResolveReadableMember(Type type, string name)
+        {
+            if (type == null)
+                return null;
+            FieldInfo field = FindField(type, name);
+            if (field != null)
+                return field;
+            PropertyInfo prop = FindProperty(type, name);
+            if (prop != null && prop.CanRead && prop.GetIndexParameters().Length == 0)
+                return prop;
+            return null;
+        }
+
+        private static bool TryReadMemberValue(MemberInfo member, object instance, out object value)
+        {
+            value = null;
+            if (member == null)
+                return false;
+            try
+            {
+                FieldInfo field = member as FieldInfo;
+                if (field != null)
+                {
+                    value = field.IsStatic ? field.GetValue(null) : field.GetValue(instance);
+                    return true;
+                }
+                PropertyInfo prop = member as PropertyInfo;
+                if (prop != null && prop.CanRead && prop.GetIndexParameters().Length == 0)
+                {
+                    MethodInfo getter = prop.GetGetMethod(true);
+                    if (getter != null && getter.IsStatic)
+                        value = prop.GetValue(null, null);
+                    else
+                        value = prop.GetValue(instance, null);
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         /// <summary>

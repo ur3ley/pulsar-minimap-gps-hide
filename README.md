@@ -4,6 +4,32 @@
 Space Engineers 1. It keeps your HUD clean, remembers how you like your vanilla signals, and stops
 the first `Escape` press over mod HUD windows from also opening the vanilla pause menu.
 
+## v1.8 additions (for MiniMap fork v1.5.69+)
+
+- **Jump Drive target from the INBOX (`Alt+RMB`):** the fork creates/finds a work GPS with stop-short
+  adjusted coordinates (planet/gravity offset 50 km by default, asteroid/space offset 1 km by default,
+  both configurable in Player Menu and `/map jdgrav` / `/map jdspace`) and sends the GPS hash/name/coords
+  plus the working accessible Jump Drive entity ids on the controlled grid on mod-message channel
+  `85624360125`. The plugin mirrors the terminal target selection via reflection on
+  `Sandbox.Game.Entities.MyJumpDrive`: sets `m_selectedGps` to the player GPS, invokes private
+  `SelectTarget()` (which sets `m_targetSync.Value = gps.Hash` and `m_selectedBeaconId.Value = 0`),
+  verifies/falls back to the sync value and sets `m_jumpTarget`; it never calls `Jump()` or enables
+  autopilot. It replies on channel `85624360126` with `JDOK|seq|count`, `JDERR|seq|reason` or
+  `JDWAIT|seq|count` (when the freshly created GPS is not replicated into the player's GPS list yet;
+  it retries for up to 5 seconds). Only own/accessible working Jump Drives are touched; the plugin
+  changes only their selected target state (normal in-game synchronization), does not write save files
+  and has no network code of its own.
+- **Sound-only INBOX feedback (mod v1.5.70+):** the mod (not this plugin) plays `HudGPSNotification3`
+  on success and quiet `HudClick` on errors via the whitelisted `Sandbox.Game.Entities.MyEntity3DSoundEmitter`
+  + `MySoundPair` path (fail-open); no chat messages for INBOX actions. The plugin does not play audio.
+- **Review hardening (2026-12-19):** mouse-lock ready state resets on world/session change, skips
+  map-state reflection unless the handshake and patches are active, and always reports the effective
+  handshake state back to the fork; Jump Drive pending requests are bound to their session and
+  cancelled by a newer request; mod-message state is tied to its session; Rich HUD fallback and
+  reflection lookups are cached/throttled; plugin init steps fail independently.
+- **Version:** plugin `1.8`, `AssemblyVersion`/`FileVersion` `1.8.0.0`; offline `./test.sh`:
+  261 passed, 0 failed without optional external fixtures (273 passed with them).
+
 ## v1.7.1 fixes
 
 - PluginHub manifest `Description` shortened to 964 characters (Pulsar limit 1000) and `Tooltip` to one short phrase.
@@ -24,7 +50,7 @@ the first `Escape` press over mod HUD windows from also opening the vanilla paus
   the mod confirms cooperation, and the mod skips its old seat head-angle pre-offset / extra `MoveAndRotate` mouse
   subtraction only while the plugin reports its patches installed. Older mod/plugin pairs keep their previous
   behavior (no double subtraction, no regressions).
-- **Version:** plugin `1.7` (current release `1.7.1`, `AssemblyVersion`/`FileVersion` `1.7.1.0`). Offline tests include
+- **Version:** plugin `1.7` (released as `1.7.1`, `AssemblyVersion`/`FileVersion` `1.7.1.0`). Offline tests include
   Harmony target/signature, mouse-part math and handshake checks (see **Building and testing**).
 
 ## v1.6 additions (for MiniMap fork v1.5.59+)
@@ -84,9 +110,12 @@ works standalone or with the original, un-forked SE MiniMap (Workshop `193921770
 - **Optional `OnlyWhenMapsVisible` mode** restores the older behaviour: hide ordinary GPS only while
   the HUD minimap is visible or the TacMap full-screen map is open (default is `Always`).
 
-The plugin is client-side only: it does not write to the game world, does not touch save files and is
-invisible to servers and other players. All patches are fail-open — if a game or mod update renames a
-method or field, the plugin logs a warning and leaves vanilla behaviour intact.
+The plugin is client-side only: it has no network code of its own, does not touch save files and does
+not send game data anywhere. Selecting a Jump Drive target (v1.8) changes that block's normal synced
+target fields like the terminal does, so the game replicates the selection to the server and other
+players; all other features (GPS hiding, Escape/zoom/mouse suppression, H mode) are purely local.
+All patches are fail-open — if a game or mod update renames a method or field, the plugin logs a
+warning and leaves vanilla behaviour intact.
 
 ## Requirements
 
@@ -259,17 +288,18 @@ reflection, without a compile-time dependency on the mods:
   polls `GetState` at most every 200 ms and caches one result value (`_lastValue`), so the channel
   and reflection sources cannot disagree between polls.
 - Mouse camera lock handshake: channel `85624360124` (mod ready) and `85624360123` (plugin status).
+- Jump Drive target: channel `85624360125` (request from the fork) and `85624360126` (plugin response).
 
-On dispose the plugin unsubscribes from both mod-message channels (`85624360121` MiniMap state and
-`85624360122` ShowVanillaGps), unsubscribes from the mouse-lock handshake channel (`85624360124`,
-sending a final inactive status on `85624360123`), resets the mouse-lock state and removes only its
+On dispose the plugin unsubscribes from all mod-message channels (`85624360121` MiniMap state,
+`85624360122` ShowVanillaGps, `85624360124` mouse-lock handshake and `85624360125` Jump Drive
+target), sends a final inactive status on `85624360123`, resets mouse-lock state and removes only its
 own Harmony patches (`UnpatchAll(_harmony.Id)`), leaving other plugins' patches untouched.
 
 ## Diagnostics
 
 Search the game log for `[MinimapGpsHide]`. On startup the plugin logs which Harmony patches were
 installed (AddGPS, ChangeSignalMode, HandleUnhandledInput, 7 zoom prefixes, 2 mouse-rotation
-postfixes), whether the mod-message channel subscriptions (85624360121/85624360122/85624360124)
+postfixes), whether the mod-message channel subscriptions (85624360121/85624360122/85624360124/85624360125)
 succeeded, and the effective `hideMode` and `savedSignalDisplayMode`. While playing it logs mod HUD window state transitions (MiniMap
 `UniverseMap`, Rich HUD Master, Text HUD API), Escape suppression, and H mode save/restore events.
 Errors are throttled and never break the game.
@@ -295,15 +325,22 @@ same files also compile with the Mono C# compiler (`csc` 3.9 / Mono 6.12) agains
 assemblies (`Bin64/Sandbox.Common.dll`, `Sandbox.Game.dll`, `VRage*.dll`, `VRage.Input.dll`) and
 Pulsar's `0Harmony.dll`.
 
-Verified on 2026-12-16 (Linux, Mono csc 3.9, SE 1.211.19, Pulsar 2.4.3): the build succeeds, the
-sources compile cleanly against both the installed client assemblies and the Space Engineers
-dedicated-server assembly reference set used by PluginHub, and the plugin was loaded in-game on
-native Linux Pulsar 2.4.3 Interim (CoreCLR): the log shows all Harmony patches installed,
-the MiniMap state/ShowVanillaGps/mouse-lock channels subscribed, the saved H mode restored and Escape
-suppression working. Offline `./test.sh` (v1.7.1) covers GpsFilter, H signal mode persistence, Escape
-and window reflection, TacMap, Harmony targets/signatures, mouse-part math, mouse-lock handshake and
-the ShowVanillaGps cache. In-game play-testing on other setups is still recommended before relying on
-it on a live server.
+`./build.sh` and `./test.sh` are included. `./build.sh` also generates `dist/plugin.xml` (local Pulsar
+descriptor) from `MinimapGpsHide.xml`. Both honor `SE_DIR`, `BIN64`, `PULSAR`, `HARMONY`,
+`MONO_API` and `CSC` env overrides. `./test.sh` skips external source/config fixtures unless you pass
+`REAL_CFG`, `TACMAP_DIR`, `FORK_DIR`, `RICHHUD_DIR` or `TEXTHUD_DIR`; it writes only the ignored
+`tests/TestRunner.exe` and temporary files under the OS temp directory.
+
+Verified offline on 2026-12-19 (Linux, Mono csc 3.9 / Mono 6.12, SE 1.211.19, Pulsar 2.4.3) for
+v1.8: the build succeeds with a clean C# compile, and `./test.sh` covers GpsFilter, H signal mode
+persistence, Escape and window reflection, TacMap, Harmony targets/signatures, mouse-part math,
+mouse-lock handshake and session reset, Jump Drive target parsing/pending/session logic, and the
+ShowVanillaGps cache (261 passed, 0 failed without optional external fixtures; 273 passed with
+them). The v1.8 build was loaded in-game on native Linux Pulsar 2.4.3 Interim (CoreCLR) on
+2026-12-18: the game log shows all Harmony patches installed, the MiniMap state, ShowVanillaGps,
+mouse-lock handshake and Jump Drive target channels subscribed, the saved H mode restored and Escape
+suppression working. In-game play-testing on other setups is still recommended before relying on it
+on a live server.
 
 ## Publishing
 

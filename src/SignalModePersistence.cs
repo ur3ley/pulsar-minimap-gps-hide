@@ -26,10 +26,15 @@ namespace MinimapGpsHide
 
         public static int SavedMode = UnsetMode;
 
+        private const int ReflectionRetryMs = 10000;
+
         private static int _lastObservedMode = UnsetMode;
         private static object _lastSession;
         private static bool _sessionStarted;
         private static PropertyInfo _property;
+        private static bool _hasPropertyLookup;
+        private static int _lastPropertyLookupTick;
+        private static bool _missingWarned;
         private static string _lastError;
         private static int _lastErrorTick = int.MinValue / 2;
 
@@ -112,22 +117,48 @@ namespace MinimapGpsHide
         {
             if (_property != null)
                 return _property;
+            int now = Environment.TickCount;
+            if (_hasPropertyLookup && unchecked(now - _lastPropertyLookupTick) < ReflectionRetryMs)
+                return null;
+            _hasPropertyLookup = true;
+            _lastPropertyLookupTick = now;
             try
             {
                 Type type = AccessTools.TypeByName("Sandbox.Game.GUI.HudViewers.MyHudMarkerRender");
                 if (type == null)
+                {
+                    WarnMissingOnce("MyHudMarkerRender type not found");
                     return null;
+                }
                 PropertyInfo prop = type.GetProperty(
                     "SignalDisplayMode",
                     BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance
                 );
                 if (prop != null && prop.CanRead && prop.CanWrite && prop.GetIndexParameters().Length == 0)
+                {
                     _property = prop;
+                    if (_missingWarned)
+                    {
+                        _missingWarned = false;
+                        Log("Vanilla H signal mode persistence recovered: MyHudMarkerRender.SignalDisplayMode found");
+                    }
+                    return _property;
+                }
+                WarnMissingOnce("MyHudMarkerRender.SignalDisplayMode property not found or unusable");
             }
-            catch
+            catch (Exception e)
             {
+                WarnMissingOnce("SignalDisplayMode reflection failed: " + e.Message);
             }
             return _property;
+        }
+
+        private static void WarnMissingOnce(string reason)
+        {
+            if (_missingWarned)
+                return;
+            _missingWarned = true;
+            Log("WARN: vanilla H signal mode persistence inactive: " + reason + " (retrying every " + (ReflectionRetryMs / 1000) + "s)");
         }
 
         public static int GetSignalMode()
